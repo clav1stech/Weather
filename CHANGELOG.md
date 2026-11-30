@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.1.15] - 2026-11-30
+Dashboards : le passage à l'heure d'hiver ne fait plus tomber les pages.
+
+Le jour du passage à l'heure d'hiver, 02:00 heure de Paris existe deux fois.
+La reconversion d'un run vers son cycle UTC (`utc_cycle`) levait alors une
+erreur sur le run 00Z de ce jour-là (25/10/2026) : lu depuis le magasin, le
+dashboard canicule échouait sur toutes ses pages. Seule la lecture heure d'été
+de cette heure correspond à un cycle synoptique (00Z) : c'est celle retenue,
+dans les deux dashboards. Test dédié aux journées de 23 et 25 h.
+
 ## [3.1.14] - 2026-11-30
 Pipeline neige : le flux ensemble ne sature plus la mémoire du runner.
 

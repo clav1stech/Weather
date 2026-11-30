@@ -1,9 +1,10 @@
 @echo off
 REM Lance le dashboard meteo Streamlit en local (Windows) — double-clic.
-REM Cherche Python dans l'ordre : Anaconda utilisateur, Anaconda partage, PATH.
+REM Cherche Python dans l'ordre : venv du projet (cree par create_venv.bat), Anaconda utilisateur, Anaconda partage, PATH.
 setlocal
 
-set "PY=%USERPROFILE%\anaconda3\python.exe"
+set "PY=%~dp0.venv\Scripts\python.exe"
+if not exist "%PY%" set "PY=%USERPROFILE%\anaconda3\python.exe"
 if not exist "%PY%" set "PY=C:\Users\Public\Anaconda3\python.exe"
 if not exist "%PY%" set "PY=python"
 

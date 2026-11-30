@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.1.14] - 2026-11-30
+Pipeline neige : le flux ensemble ne sature plus la mémoire du runner.
+
+Depuis début octobre, le job `fetch-snow` était tué faute de mémoire pendant la
+collecte de l'ensemble Megève : aucun run n'était plus persisté. Le pic mesuré
+atteignait 20 Go pour un runner de 16 Go, dont 13 Go dus à la seule détection
+des partitions modifiées avant l'envoi au magasin, qui recollait l'existant et
+la base fusionnée pour en chercher les lignes distinctes.
+
+Cette détection compare désormais, mois par mois, des empreintes de 64 bits par
+ligne : environ 2 Go au lieu de 13 sur la base actuelle, sans copie de la base,
+et le mois de chaque ligne est calculé en entier plutôt qu'en chaîne. Le
+résultat est identique à l'ancienne méthode, vérifié par test ; une ligne
+dupliquée est en plus reconnue comme un changement.
+
+Côté CI, les journaux Python ne sont plus bufferisés, chaque flux neige est
+borné à 15 minutes et le job à 100 : un flux bloqué échoue seul au lieu de
+figer le runner. Diagnostic complet : `docs/DIAG_fetch_snow_oom.md`.
 ## [3.2.0-rc.2] - 2026-08-21
 Dashboard neige : empreinte mémoire bornée, plus de redémarrage forcé.
 

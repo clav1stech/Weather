@@ -222,14 +222,29 @@ def mean_spread_db(sig):
     rétention API longue, c'est l'historique de la convergence. ~1 % du volume
     du flux, d'où l'absence de borne temporelle.
 
-    Dédup défensive au cas où un crash de rollover aurait laissé un
-    recouvrement entre archive et hot (hot prioritaire)."""
-    df = _concat([_read_ens(SC.DB_ENS_COLD_PATH, membres="exclus"),
-                  _read_ens(SC.DB_ENS_PATH, membres="exclus")])
-    if df.empty:
-        return df
-    return df.drop_duplicates(subset=["run_date", "model", "kind", "member",
-                                      "site", "valid_time"], keep="last")
+    Recouvrement archive/hot (crash de rollover) résolu par sans_recouvrement."""
+    return sans_recouvrement(_read_ens(SC.DB_ENS_COLD_PATH, membres="exclus"),
+                             _read_ens(SC.DB_ENS_PATH, membres="exclus"))
+
+
+def sans_recouvrement(cold, hot):
+    """Recolle archive et hot, le hot prioritaire PAR COUPLE (run_date, modèle)
+    — la règle de fusion du pipeline : un couple présent des deux côtés est
+    celui du hot, en entier.
+
+    Jamais un dédoublonnage sur `valid_time` : converti en heure de Paris
+    naïve, il porte deux fois 02:00 le jour du passage à l'heure d'hiver
+    (deux heures UTC distinctes), et en perdrait une. `run_date`, lui, tombe
+    toujours sur un cycle synoptique, jamais sur l'heure ambiguë."""
+    if not cold.empty and not hot.empty:
+        cles = ["run_date", "model"]
+        dans_hot = pd.MultiIndex.from_frame(
+            hot[cles].astype({"model": str}).drop_duplicates())
+        garde = ~pd.MultiIndex.from_frame(
+            cold[cles].astype({"model": str})).isin(dans_hot)
+        if not garde.all():
+            cold = cold[garde]
+    return _concat([cold, hot])
 
 
 def mean_db(sig, kind="mean"):

@@ -1,5 +1,33 @@
 # Changelog
 
+## [3.2.0-rc.4] - 2026-11-30
+Bulletin neige : contrat par événement, fenêtres et couverture des prévisions.
+
+Nouveau module `apps/snow/app/domains/neige/contrat.py`, socle du futur
+bulletin : une ligne par (bloc, site, événement, seuil, fenêtre) avec ses
+bornes en heure de Paris, ses heures attendues et couvertes, ses membres
+classables par modèle et ses sources (modèle, run, origine). Trois états
+indépendants : disponibilité (ok / partiel / absent, avec motif), fraîcheur
+(seuils de péremption dans `snow_config`) et origine (magasin ou parquet git
+gelé). Une probabilité sans donnée vaut `None`, jamais 0.
+- Le cumul horaire de 00:00 appartient à la veille ; un jour civil compte
+  23, 24 ou 25 heures selon le calendrier réel.
+- J0 est la journée civile pleine ; un membre incomplet est compté, sa
+  couverture réduite restant visible.
+- Les cumuls PE-AROME/PE-ARPEGE gardent leur fenêtre glissante de 24 h.
+- Ensemble, maille fine et ensembles Météo-France sont indépendants : un bloc
+  absent n'empêche pas les autres.
+Les membres sont réduits dès la lecture en un agrégat journalier (~4 000
+lignes, 0,3 Mio).
+
+La lecture du magasin note désormais sa source : le repli sur le parquet git
+gelé n'est plus silencieux. La fusion archive/hot du flux mean/spread se fait
+par couple (run, modèle) et ne perd plus la seconde 02:00 du passage à
+l'heure d'hiver.
+
+Aucune page modifiée : rendu des 7 pages identique (magasin et parquets git),
+35 calculs identiques, pic mémoire 595 Mio sous Linux.
+
 ## [3.2.0-rc.3] - 2026-11-30
 Dashboard neige : lecture du magasin sous 800 Mio, outil de mesure du RSS.
 

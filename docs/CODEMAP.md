@@ -93,7 +93,8 @@ restent intactes.
   HD/ICON-D2 → `data/db_megeve_hd.parquet` ; config dans `snow_config.py` —
   nom distinct du config.py racine, jamais de collision sys.path) + dashboard
   (`apps/snow/app/` : data/db.py + runsets.py + quality.py, domaine
-  `domains/neige/` — logic/charts/page —, pages explore, convergence,
+  `domains/neige/` — logic/charts/page, weather_type, contrat (contrat par
+  événement du bulletin : fenêtres, couverture, sources, états) —, pages explore, convergence,
   contrôle des runs et lancement local, thème ré-exporté de core/). Point
   d'entrée `snow_app.py` à la racine ; le dashboard s'importe
   sous le namespace explicite `apps.snow.app`, distinct du package canicule

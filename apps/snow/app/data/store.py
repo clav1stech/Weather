@@ -219,9 +219,17 @@ def flux_signature(db_path):
         return None
 
 
+# Origine d'une lecture, notée dans `df.attrs["origine"]` (pandas la propage
+# aux filtrages et au pickle de st.cache_data) : le repli sur le parquet git
+# GELÉ reste ainsi visible en aval au lieu d'être silencieux.
+ORIGINE_MAGASIN = "magasin"
+ORIGINE_GIT = "git_gele"
+
+
 def _lecteurs(db_path):
     """Sources de lecture d'un flux, par ordre de priorité : magasin externe si
-    actif, puis parquet git en BACKUP. Chaque source est une fonction
+    actif, puis parquet git en BACKUP. Chaque source est un couple
+    (origine, lecteur) : origine ∈ ORIGINE_MAGASIN / ORIGINE_GIT, lecteur =
     `(filters, columns) -> liste de tables Arrow`.
 
     Exposer les sources plutôt qu'un seul DataFrame permet aux lectures en
@@ -235,14 +243,14 @@ def _lecteurs(db_path):
                                       columns=columns, categories=categories,
                                       par_lots=par_lots,
                                       recentes_d_abord=recentes_d_abord)
-        yield _magasin
+        yield ORIGINE_MAGASIN, _magasin
 
     def _git(filters=None, columns=None, categories=None, par_lots=False,
              recentes_d_abord=False):
         if not os.path.exists(db_path):
             return []
         return [_lire_table(db_path, filters, columns, categories, par_lots)]
-    yield _git
+    yield ORIGINE_GIT, _git
 
 
 def read_flux(db_path, filters=None, columns=None, categories=None,
@@ -256,14 +264,16 @@ def read_flux(db_path, filters=None, columns=None, categories=None,
 
     `filters`/`columns`/`categories`/`par_lots` sont transmis tels quels à la
     lecture (cf. _lire_table) — une source qui ne renvoie rien SOUS CES FILTRES est
-    traitée comme vide, donc suivie du repli."""
-    for lire in _lecteurs(db_path):
+    traitée comme vide, donc suivie du repli. La source effectivement lue est
+    notée dans `df.attrs["origine"]` (cf. ORIGINE_*)."""
+    for origine, lire in _lecteurs(db_path):
         try:
             df = _vers_pandas(lire(filters=filters, columns=columns,
                                    categories=categories, par_lots=par_lots))
         except Exception:  # noqa: BLE001 — source injoignable ou parquet corrompu
             continue
         if not df.empty:
+            df.attrs["origine"] = origine
             return df
     return None
 
@@ -281,8 +291,8 @@ def read_flux_fenetre(db_path, colonnes_sonde, filtres_depuis, categories=None):
     avec ces filtres. Les deux passes restent liées à une seule source pour
     que la fenêtre soit toujours calculée sur les données effectivement lues ;
     une fenêtre introuvable, un échec ou un résultat vide font passer à la
-    source suivante, comme dans read_flux."""
-    for lire in _lecteurs(db_path):
+    source suivante, comme dans read_flux (origine notée de même)."""
+    for origine, lire in _lecteurs(db_path):
         try:
             filtres = None
             for table in lire(columns=list(colonnes_sonde), categories=categories,
@@ -296,6 +306,7 @@ def read_flux_fenetre(db_path, colonnes_sonde, filtres_depuis, categories=None):
         except Exception:  # noqa: BLE001 — source injoignable ou parquet corrompu
             continue
         if not df.empty:
+            df.attrs["origine"] = origine
             return df
     return None
 

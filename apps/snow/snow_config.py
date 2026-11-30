@@ -312,6 +312,12 @@ HORIZON_REGIMES = [
      "desc": "classification des membres, masse d'air et timing du régime"},
 ]
 
+# Péremption des sources du contrat par événement (domains/neige/contrat.py) :
+# au-delà de cet âge (instant de lecture − cycle ou collecte), la source est
+# « périmée » — signalée, jamais écartée. Observations : OBS_PERIMEE_H.
+PEREMPTION_ENS_H = 18   # ensembles (Open-Meteo et PE Météo-France), âge du cycle
+PEREMPTION_HD_H = 6     # maille fine, âge de la collecte
+
 # Limite pluie-neige ≈ iso 0° − marge (la neige tient ~300 m sous l'isotherme 0°).
 LPN_MARGE_M = 300
 

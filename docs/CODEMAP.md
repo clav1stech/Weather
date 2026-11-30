@@ -267,7 +267,15 @@ python tools/ui_snapshot.py capture            # idem pour le RENDU des pages (A
 python tools/ui_snapshot.py check
 python tools/ui_snapshot.py capture neige     # même harnais sur le dashboard neige
 python tools/ui_snapshot.py check neige
+python tools/mesure_rss_dashboards.py neige    # RSS du process : 2 sessions, sélecteurs, Rafraîchir
 ```
+
+`mesure_rss_dashboards.py` lit le MAGASIN dans les conditions d'en ligne
+(`--git` pour les parquets gelés) et donne durée, mémoire de fin et pic par
+étape. La cible Streamlit Cloud (pic < 800 Mio) se juge sous Linux ;
+Windows/macOS donnent un ordre de grandeur. Depuis Windows : conteneur
+`python:3.14-slim` (Podman), dépôt monté en LECTURE SEULE (`-v <repo>:/repo:ro`),
+versions alignées sur le `.venv`, jeton passé par `-e GITHUB_DISPATCH_TOKEN`.
 
 Les références (`tools/golden/*.json`) dépendent du contenu de la base au
 moment de la capture : **capture et check doivent encadrer la modification

@@ -114,7 +114,8 @@ def _cache_path(asset):
     return os.path.join(SC.STORE_CACHE_DIR, f"{safe}__{asset.name}")
 
 
-def _lire_table(path, filters=None, columns=None, categories=None):
+def _lire_table(path, filters=None, columns=None, categories=None,
+                par_lots=False):
     """Un fichier parquet → table Arrow, filtres et colonnes poussés DANS la
     lecture (pyarrow n'ouvre alors que les groupes de lignes et les colonnes
     retenus).
@@ -123,32 +124,55 @@ def _lire_table(path, filters=None, columns=None, categories=None):
     comme des catégories : un libellé répété n'est jamais matérialisé ligne à
     ligne, ni côté Arrow ni côté pandas — recaster après coup construirait au
     contraire un second exemplaire de la table. Une colonne absente du fichier
-    (schéma progressif) est simplement ignorée."""
+    (schéma progressif) est simplement ignorée.
+
+    `par_lots` : décodage lot par lot, chaque lot filtré aussitôt. Réservé aux
+    filtres que les statistiques des groupes de lignes ne peuvent pas élaguer
+    (`kind != member` : chaque groupe mêle membres et moyennes) — pyarrow
+    décoderait sinon la partition ENTIÈRE avant de filtrer (~+500 Mio de pic
+    pour garder ~50 Mio). Il perd en contrepartie l'élagage par statistiques :
+    à ne pas employer pour un filtre temporel, qui en profite."""
     lues = None
     if categories:
         presentes = set(pq.ParquetFile(path).schema_arrow.names)
         lues = [c for c in categories if c in presentes] or None
-    return pq.read_table(path, filters=filters, columns=columns,
-                         read_dictionary=lues)
+    if not (par_lots and filters):
+        return pq.read_table(path, filters=filters, columns=columns,
+                             read_dictionary=lues)
+    expr = pq.filters_to_expression(filters)
+    fichier = pq.ParquetFile(path, read_dictionary=lues)
+    lots = [pa.Table.from_batches([lot]).filter(expr)
+            for lot in fichier.iter_batches(batch_size=_TAILLE_LOT)]
+    if not lots:
+        return None
+    table = pa.concat_tables(lots)
+    return table.select(columns) if columns else table
+
+
+# Lignes par lot de la lecture `par_lots` : ~10 Mio décodés à la fois sur le
+# schéma ensemble (17 colonnes).
+_TAILLE_LOT = 65_536
 
 
 def _tables_partitions(prefix, store=None, filters=None, columns=None,
-                       categories=None):
+                       categories=None, par_lots=False, recentes_d_abord=False):
     """Tables Arrow des partitions d'un flux, téléchargées à la demande (cache
-    disque clé par etag). `filters` (DNF pyarrow) et `columns` sont poussés
-    DANS la lecture parquet, jamais appliqués après coup : pyarrow n'ouvre
-    alors que les groupes de lignes et les colonnes retenus, là où un filtrage
-    a posteriori aurait d'abord matérialisé la partition entière — précisément
-    le pic qui fait tuer le process de l'hébergeur."""
+    disque clé par etag) et produites UNE À UNE (générateur) : un appelant qui
+    s'arrête tôt — la sonde de read_flux_fenetre — ne lit pas les autres.
+    `filters` (DNF pyarrow) et `columns` sont poussés DANS la lecture parquet,
+    jamais appliqués après coup : pyarrow n'ouvre alors que les groupes de
+    lignes et les colonnes retenus, là où un filtrage a posteriori aurait
+    d'abord matérialisé la partition entière — précisément le pic qui fait
+    tuer le process de l'hébergeur. `recentes_d_abord` parcourt les mois du
+    plus récent au plus ancien."""
     store = store or get_store()
     os.makedirs(SC.STORE_CACHE_DIR, exist_ok=True)
-    tables = []
-    for a in _partition_assets(store, prefix):
+    assets = _partition_assets(store, prefix)
+    for a in (reversed(assets) if recentes_d_abord else assets):
         local = _cache_path(a)
         if not os.path.exists(local):
             store.download(a.name, local)
-        tables.append(_lire_table(local, filters, columns, categories))
-    return tables
+        yield _lire_table(local, filters, columns, categories, par_lots)
 
 
 def _vers_pandas(tables):
@@ -205,19 +229,24 @@ def _lecteurs(db_path):
     fenêtre temporelle calculée sur le magasin ne doit jamais être appliquée à
     un parquet git figé, qui n'aurait alors plus une seule ligne à renvoyer."""
     if store_active():
-        def _magasin(filters=None, columns=None, categories=None):
+        def _magasin(filters=None, columns=None, categories=None,
+                     par_lots=False, recentes_d_abord=False):
             return _tables_partitions(flux_prefix(db_path), filters=filters,
-                                      columns=columns, categories=categories)
+                                      columns=columns, categories=categories,
+                                      par_lots=par_lots,
+                                      recentes_d_abord=recentes_d_abord)
         yield _magasin
 
-    def _git(filters=None, columns=None, categories=None):
+    def _git(filters=None, columns=None, categories=None, par_lots=False,
+             recentes_d_abord=False):
         if not os.path.exists(db_path):
             return []
-        return [_lire_table(db_path, filters, columns, categories)]
+        return [_lire_table(db_path, filters, columns, categories, par_lots)]
     yield _git
 
 
-def read_flux(db_path, filters=None, columns=None, categories=None):
+def read_flux(db_path, filters=None, columns=None, categories=None,
+              par_lots=False):
     """DataFrame BRUT d'un flux (aucune conversion, aucun filtre métier —
     l'appelant garde son propre post-traitement) : magasin PRIMAIRE si actif,
     repli automatique sur le parquet git en BACKUP au moindre échec ou
@@ -225,13 +254,13 @@ def read_flux(db_path, filters=None, columns=None, categories=None):
     dégradant silencieusement comme sans ce flux (invariant du dashboard
     neige).
 
-    `filters`/`columns`/`categories` sont transmis tels quels à la lecture
-    (cf. _vers_pandas) — une source qui ne renvoie rien SOUS CES FILTRES est
+    `filters`/`columns`/`categories`/`par_lots` sont transmis tels quels à la
+    lecture (cf. _lire_table) — une source qui ne renvoie rien SOUS CES FILTRES est
     traitée comme vide, donc suivie du repli."""
     for lire in _lecteurs(db_path):
         try:
             df = _vers_pandas(lire(filters=filters, columns=columns,
-                                   categories=categories))
+                                   categories=categories, par_lots=par_lots))
         except Exception:  # noqa: BLE001 — source injoignable ou parquet corrompu
             continue
         if not df.empty:
@@ -243,19 +272,26 @@ def read_flux_fenetre(db_path, colonnes_sonde, filtres_depuis, categories=None):
     """Lecture en DEUX PASSES sur la MÊME source, pour ne charger qu'une
     fenêtre récente d'un flux volumineux.
 
-    Passe 1 : lecture des seules `colonnes_sonde` (quelques Mo) ; passe 2 :
-    relecture de la MÊME source avec les filtres pyarrow que `filtres_depuis`
-    en déduit (None → aucun filtre, tout le flux). Les deux passes restent
-    liées à une seule source pour que la fenêtre soit toujours calculée sur
-    les données effectivement lues ; l'échec ou le vide de l'une des deux fait
-    passer à la source suivante, comme dans read_flux."""
+    Passe 1 (sonde) : les seules `colonnes_sonde`, partition par partition du
+    mois le plus récent au plus ancien, `categories` lues en dictionnaire ;
+    `filtres_depuis(sonde)` renvoie les filtres pyarrow de la fenêtre, ou None
+    si cette partition ne permet pas de la situer (on passe alors au mois
+    précédent). La sonde reste ainsi bornée à un mois au lieu du flux entier
+    (~17 M lignes, ~550 Mio de pic). Passe 2 : relecture de la MÊME source
+    avec ces filtres. Les deux passes restent liées à une seule source pour
+    que la fenêtre soit toujours calculée sur les données effectivement lues ;
+    une fenêtre introuvable, un échec ou un résultat vide font passer à la
+    source suivante, comme dans read_flux."""
     for lire in _lecteurs(db_path):
         try:
-            sonde = _vers_pandas(lire(columns=list(colonnes_sonde)))
-            if sonde.empty:
+            filtres = None
+            for table in lire(columns=list(colonnes_sonde), categories=categories,
+                              recentes_d_abord=True):
+                filtres = filtres_depuis(_vers_pandas([table]))
+                if filtres is not None:
+                    break
+            if filtres is None:
                 continue
-            filtres = filtres_depuis(sonde)
-            del sonde
             df = _vers_pandas(lire(filters=filtres, categories=categories))
         except Exception:  # noqa: BLE001 — source injoignable ou parquet corrompu
             continue

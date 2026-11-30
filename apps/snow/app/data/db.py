@@ -75,18 +75,14 @@ def _filtres_membres_recents(sonde):
 
     La borne se calcule sur le dernier run MEMBRE réellement stocké, jamais
     sur l'horloge : une base qui date de la veille reste lisible en entier.
-    Aucun run membre en base (cas d'un flux mean seul) → filtre sur le seul
-    `kind`, qui ne renverra rien."""
+    Aucun run membre dans la sonde (partition d'un flux mean seul) → None :
+    read_flux_fenetre sonde alors le mois précédent."""
     membres = sonde.loc[sonde["kind"] == "member", "run_date"]
     if membres.empty:
-        return _MEMBRES_SEULS
+        return None
     depuis = (pd.Timestamp(membres.max())
               - pd.Timedelta(days=SC.ENS_MEMBERS_WINDOW_DAYS))
     return [[("kind", "==", "member"), ("run_date", ">=", depuis)]]
-
-
-# Membres seuls, sans borne temporelle (base ne contenant aucun run membre).
-_MEMBRES_SEULS = [[("kind", "==", "member")]]
 
 
 # Colonnes converties en CATÉGORIES dès la lecture Arrow (jamais après coup :
@@ -130,7 +126,8 @@ def _read_ens(path, membres="tous"):
         df = read_flux_fenetre(path, _SONDE_ENS, _filtres_membres_recents,
                                categories=_CATEGORIES_ENS)
     elif membres == "exclus":
-        df = read_flux(path, filters=_SANS_MEMBRES, categories=_CATEGORIES_ENS)
+        df = read_flux(path, filters=_SANS_MEMBRES, categories=_CATEGORIES_ENS,
+                       par_lots=True)
     else:
         df = read_flux(path, categories=_CATEGORIES_ENS)
     if df is None:

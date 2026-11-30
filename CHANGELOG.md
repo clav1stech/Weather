@@ -1,5 +1,28 @@
 # Changelog
 
+## [3.2.0-rc.3] - 2026-11-30
+Dashboard neige : lecture du magasin sous 800 Mio, outil de mesure du RSS.
+
+Sous Linux, le dashboard neige atteignait 1,5 Gio de pic pour une limite
+d'hébergement de 1 Go, au chargement, à la première ouverture de la
+convergence et après « Rafraîchir ». Deux lectures en étaient la cause :
+- la sonde qui situe la fenêtre des membres lisait `run_date`/`kind` sur tout
+  le flux (17 M lignes) ; elle parcourt désormais les partitions du mois le
+  plus récent au plus ancien et s'arrête à la première qui contient des
+  membres, la fenêtre restant calée sur le dernier run membre ;
+- le flux mean/spread (`kind != member`) ne peut être élagué par les
+  statistiques des groupes de lignes, où membres et moyennes cohabitent :
+  chaque partition était décodée entière avant filtrage. Il est maintenant
+  décodé par lots filtrés au fil de l'eau.
+
+Pic ramené à 620 Mio (deux sessions, sélecteurs, rafraîchissement), chargement
+initial de 12 à 6 s ; rendu des 7 pages identique, sur le magasin comme sur
+les parquets git.
+
+`tools/mesure_rss_dashboards.py` rejoue de vraies sessions AppTest dans un
+seul processus, aux conditions d'en ligne (magasin), et relève durée, mémoire
+et pic de chaque étape — référence des critères mémoire du bulletin neige.
+
 ## [3.1.15] - 2026-11-30
 Dashboards : le passage à l'heure d'hiver ne fait plus tomber les pages.
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.2.0-rc.5] - 2026-11-30
+Bulletin neige : page d'accueil avec grille 7/15 jours.
+
+Nouvelle page `apps/snow/app/domains/neige/bulletin.py`, première de la
+navigation neige, qui ne lit que le contrat par événement : choix du lieu
+(village ou Mont d'Arbois), de l'horizon (7 ou 15 jours) et de la date active,
+conservée quand on change de lieu.
+- Chaque chiffre affiche son événement, son seuil ou sa définition, sa
+  fenêtre et son état (partiel, périmée, git gelé, absent avec motif) ;
+  « — » signale l'absence de donnée, distincte de 0 %.
+- La probabilité d'un ensemble est repondérée par modèle
+  (`logic.proba_ponderee`, GEFS minoré à courte échéance), jamais la part
+  brute des membres poolés.
+- La maille fine se lit en nombre de modèles ; les cumuls PE-AROME/PE-ARPEGE
+  sur 24 h glissantes restent sur leur propre ligne.
+`tools/mesure_rss_dashboards.py` parcourt désormais aussi les sélecteurs à
+`format_func`. Rendu des pages existantes identique, pic mémoire 616 Mio sous
+Linux.
+
 ## [3.2.0-rc.4] - 2026-11-30
 Bulletin neige : contrat par événement, fenêtres et couverture des prévisions.
 

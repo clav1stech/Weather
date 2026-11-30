@@ -103,7 +103,7 @@ def test_neige_overview_and_explore_pages_render_without_exception(monkeypatch):
     monkeypatch.setenv("WEATHER_LOCAL", "1")
     at = AppTest.from_file(os.path.join(_ROOT, "snow_app.py"), default_timeout=90)
     at.run()
-    for page in ("Vue d'ensemble neige", "Explorer un run",
+    for page in ("Bulletin neige", "Vue d'ensemble neige", "Explorer un run",
                  "Maille fine Météo-France"):
         aller_a(at, page).run()
         assert not at.exception, (page, at.exception)

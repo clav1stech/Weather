@@ -65,7 +65,7 @@ APPS = {
     "neige": {
         "entry": "snow_app.py",
         "golden": "golden_ui_neige.json",
-        "pages": ["Vue d'ensemble neige", "Observations", "Explorer un run",
+        "pages": ["Bulletin neige", "Vue d'ensemble neige", "Observations", "Explorer un run",
                   "Maille fine Météo-France", "Convergence des runs",
                   "Contrôle des runs", "Lancer le pipeline"],
         "explore": "Explorer un run",

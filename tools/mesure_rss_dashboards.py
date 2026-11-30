@@ -48,6 +48,7 @@ sys.path.insert(0, _ROOT)
 
 from core.testing.ui_snapshot import APPS, ROOT  # noqa: E402  (pose WEATHER_LOCAL=1)
 
+from streamlit.runtime.state.common import TESTING_KEY  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from core.testing.apptest_nav import aller_a  # noqa: E402
@@ -170,16 +171,20 @@ def _parcourir_selecteurs(at, max_options):
         if rang >= len(widgets):
             continue
         w = widgets[rang]
-        if w.value is not None and w.value not in w.options:
-            # format_func : AppTest n'expose que les libellés, pas les valeurs
-            # brutes ; un libellé passé en valeur empoisonnerait la session.
-            print(f"   (sélecteur « {w.label} » ignoré : libellés formatés)")
-            continue
+        # format_func : AppTest n'expose que les LIBELLÉS, et c'est le libellé
+        # que le serveur reçoit (il le reconvertit lui-même en valeur). On
+        # sélectionne donc par libellé, avec un format identité posé sur le
+        # format_func du harnais (TESTING_KEY), réenregistré par la page à
+        # chaque rerun — jamais un libellé passé en valeur à la vraie fonction.
+        formate = w.value is not None and w.value not in w.options
         options = list(w.options)[:max_options]
         for opt in options:
             widgets = getattr(at, type_)
             if rang >= len(widgets):
                 break
+            if formate:
+                w = widgets[rang]
+                w.root.session_state[TESTING_KEY][w.id] = lambda x: x
             widgets[rang].set_value(opt).run()
             _verifier(at)
 

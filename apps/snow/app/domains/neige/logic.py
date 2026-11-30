@@ -227,3 +227,35 @@ def hd_prochaines_48h(hd_df, site_code, now=None):
     if not iso0.empty:
         out["iso0_min_m"] = float(iso0["iso0"].min())
     return out or None
+
+
+# --------------------------------------------------------------------------- #
+#  Bulletin : probabilité affichée et teinte des cases
+# --------------------------------------------------------------------------- #
+# Paliers de TEINTE des cases du bulletin (proba affichée → niveau 0-3). La
+# teinte ne porte que la proba ; l'état des données passe par glyphe et note.
+PALIERS_PROBA_BULLETIN = (0.20, 0.50, 0.80)
+
+
+def proba_ponderee(par_modele, jour):
+    """Proba affichée d'une ligne du contrat : part des membres « oui » PAR
+    MODÈLE, puis combinaison selon `weather_type_model_weights` (GEFS minoré à
+    courte échéance) — jamais la part brute des membres poolés, où la taille
+    d'un ensemble pèserait seule. `jour` = avance en jours (0 = J0).
+
+    Un modèle sans membre classable est écarté, son poids redistribué (absence
+    ≠ « non »). Rien de classable → None, jamais 0. Un label non calibré lève
+    (même refus explicite que weather_type)."""
+    probas = {m: v["oui"] / v["classables"]
+              for m, v in (par_modele or {}).items() if v.get("classables")}
+    if not probas:
+        return None
+    poids = weather_type.weather_type_model_weights(jour, probas)
+    total = sum(poids.values())
+    return sum(poids[m] * p for m, p in probas.items()) / total if total else None
+
+
+def niveau_proba(p):
+    """Niveau de teinte 0-3 d'une proba affichée (None → 0, la case portant
+    alors « — » : la couleur seule ne distingue jamais absence et 0 %)."""
+    return 0 if p is None else sum(p >= s for s in PALIERS_PROBA_BULLETIN)

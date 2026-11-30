@@ -94,7 +94,9 @@ restent intactes.
   nom distinct du config.py racine, jamais de collision sys.path) + dashboard
   (`apps/snow/app/` : data/db.py + runsets.py + quality.py, domaine
   `domains/neige/` — logic/charts/page, weather_type, contrat (contrat par
-  événement du bulletin : fenêtres, couverture, sources, états) —, pages explore, convergence,
+  événement du bulletin : fenêtres, couverture, sources, états), bulletin
+  (page d'accueil « Bulletin neige » : grille 7/15 j et date active, lecture
+  du seul contrat) —, pages explore, convergence,
   contrôle des runs et lancement local, thème ré-exporté de core/). Point
   d'entrée `snow_app.py` à la racine ; le dashboard s'importe
   sous le namespace explicite `apps.snow.app`, distinct du package canicule

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refuse tout commit qui modifie ou supprime un parquet SUIVI par git.
+# Ces parquets sont des copies GELÉES (repli local) : la source de vérité est le
+# magasin externe, et un pipeline lancé en local les réécrit — sans ce garde,
+# un `git add -A` les embarque (conflit binaire au merge, copie gelée faussée).
+# Activé par create_venv (git config core.hooksPath .githooks) ; la CI n'utilise
+# pas ce hook, ses jobs légitimes (scrape-legacy, rollover-canicule) ne sont pas
+# concernés. Contournement délibéré : ALLOW_PARQUET_COMMIT=1 git commit ...
+[ "${ALLOW_PARQUET_COMMIT:-}" = "1" ] && exit 0
+files=$(git diff --cached --name-only --diff-filter=MD -- '*.parquet')
+[ -z "$files" ] && exit 0
+echo "✋ Commit refusé : parquet(s) suivi(s) modifié(s) ou supprimé(s) :" >&2
+echo "$files" | sed 's/^/   /' >&2
+echo "   Retirer : git restore --staged --worktree <fichier>" >&2
+echo "   (délibéré : ALLOW_PARQUET_COMMIT=1 git commit ...)" >&2
+exit 1

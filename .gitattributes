@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Hooks exécutés par sh : jamais de CRLF (cassent `exit 0\r`).
+.githooks/* text eol=lf
+*.command text eol=lf
+*.sh text eol=lf

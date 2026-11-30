@@ -324,8 +324,13 @@ def latest_mf_local_deterministic(sig, model):
 
 def utc_cycle(local_run_date):
     """Reconvertit un run_date affiché (heure de Paris) vers son instant UTC
-    réel — nécessaire pour retrouver le vrai cycle synoptique (0/6/12/18Z)."""
-    return pd.Timestamp(local_run_date).tz_localize(LOCAL_TZ).tz_convert("UTC")
+    réel — nécessaire pour retrouver le vrai cycle synoptique (0/6/12/18Z).
+
+    Au passage à l'heure d'hiver, 02:00 locale existe deux fois : seule la
+    lecture heure d'été (00Z) est un cycle, l'autre (01Z) ne l'est jamais —
+    d'où `ambiguous=True`, sans quoi pandas lève et toute la page tombe."""
+    return (pd.Timestamp(local_run_date)
+            .tz_localize(LOCAL_TZ, ambiguous=True).tz_convert("UTC"))
 
 
 def run_label_text(local_run_date):

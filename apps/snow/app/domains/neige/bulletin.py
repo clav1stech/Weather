@@ -24,9 +24,11 @@ from apps.snow import snow_config as SC
 from ...data.db import hd_signature, mf_local_signature, mf_regional_signature
 from ...runtime import LOCAL_TZ
 from . import logic
+from .charts import revisions_chart
 from .contrat import contrat, jour_civil
+from .revisions import revisions
 from .weather_type import PRECIP_BRUIT_MM_JOUR, PRECIP_PLUIE_SIGNIFICATIVE_MM_JOUR
-from core.ui.components import kpi_row, page_header, risk_calendar
+from core.ui.components import empty_state, kpi_row, page_header, risk_calendar
 
 _B = f"{PRECIP_BRUIT_MM_JOUR:.1f}".replace(".", ",")
 _P = f"{PRECIP_PLUIE_SIGNIFICATIVE_MM_JOUR:.1f}".replace(".", ",")
@@ -111,6 +113,41 @@ def _selecteur_date(jours):
                     format_func=lambda d: f"{d:%a %d}")
 
 
+def _section_revisions(sig, site, jour, evenements):
+    """Évolution de la proba affichée pour la date active, au fil des
+    éditions reconstruites (revisions.py) : écart en points entre éditions
+    consécutives, provenance au survol, trous et changements de modèles
+    visibles."""
+    st.markdown("**Révisions — reconstruction par cycle**")
+    libelles = {e: lib for e, lib, _ in evenements}
+    if st.session_state.get("bulletin_evt_revision") not in libelles:
+        st.session_state["bulletin_evt_revision"] = evenements[0][0]
+    evt = st.radio("Événement suivi", list(libelles), key="bulletin_evt_revision",
+                   horizontal=True, format_func=libelles.get)
+    serie = revisions(sig, site, evt, jour)
+    valides = serie.dropna(subset=["proba"])
+    if len(valides) < 2:
+        empty_state("Historique insuffisant : "
+                    + ("une seule édition reconstructible" if len(valides)
+                       else "aucune édition n'atteint encore ce jour")
+                    + " dans la fenêtre des membres conservés.")
+        return
+    st.plotly_chart(revisions_chart(serie), width="stretch")
+    dernier = serie.iloc[-1]
+    delta = dernier["delta_pp"]
+    resume = [f"{len(serie)} éditions",
+              f"{int(serie['proba'].isna().sum())} trou(s)",
+              f"{int((serie['composition_changee'] == True).sum())} "  # noqa: E712
+              "changement(s) de modèles"]
+    if delta is not None and pd.notna(delta):
+        resume.insert(0, f"dernier écart {delta:+.0f} pts")
+    st.caption(" · ".join(resume) + ". Chaque point = le bulletin tel qu'à "
+               "l'arrivée d'un run (dernier run de chaque modèle à cet instant), "
+               "pondéré selon l'échéance vue ce jour-là — le dernier point peut "
+               "donc différer un peu de la case du jour. ○ partiel · ◆ modèles "
+               "changés · trou = aucune donnée (≠ 0 %).")
+
+
 def page_bulletin(runs, sig):
     page_header("Bulletin neige — Megève", eyebrow="Suivi",
                 sub="Chances par jour et par lieu, chacune avec son seuil, sa "
@@ -185,6 +222,8 @@ def page_bulletin(runs, sig):
         # Absence rendue visible, jamais un bloc qui disparaît en silence.
         st.caption("Ensembles Météo-France (PE-AROME, PE-ARPEGE) : aucune "
                    "échéance de cumul 24 h ne se termine ce jour-là.")
+
+    _section_revisions(sig, site, jour, evenements)
 
     st.caption("Coupe horaire 48 h, cumuls détaillés et limite pluie-neige : "
                "page **Vue d'ensemble neige**. Survoler une carte détaille les "

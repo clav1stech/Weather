@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.2.0-rc.6] - 2026-12-01
+Bulletin neige : révisions de probabilité pour une date fixe.
+
+Nouveau module `apps/snow/app/domains/neige/revisions.py` et section
+« Révisions — reconstruction par cycle » sous la date active du bulletin.
+- Une édition = le bulletin tel qu'à l'arrivée d'un run : chaque modèle pris à
+  son dernier run de date ≤ T, jamais un run postérieur.
+- Mêmes votes que le contrat (`votes_ensemble`, extrait de `bloc_ensemble`
+  sans changement) et même repondération par modèle, l'avance étant comptée
+  depuis le jour de l'édition.
+- Écart en points entre éditions consécutives, provenance (modèles, runs) au
+  survol, trou pour une édition sans donnée (jamais 0 %), changement de
+  modèles marqué, « historique insuffisant » sous deux points.
+- Série reconstruite depuis l'agrégat partagé des membres, cache borné à
+  32 entrées ; méthode versionnée (`METHODE_REVISIONS = "v1"`).
+
 ## [3.2.0-rc.5] - 2026-11-30
 Bulletin neige : page d'accueil avec grille 7/15 jours.
 

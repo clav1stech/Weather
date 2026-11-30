@@ -257,14 +257,23 @@ def bloc_ensemble(agg, now=None):
                   == agg.groupby("model", observed=True)["run_date"].transform("max")]
     totaux = {site: g.groupby("model", observed=True)["member"].nunique().to_dict()
               for site, g in dernier.groupby("site", observed=True)}
+    return _bloc_jour_civil("ensemble", votes_ensemble(dernier), totaux, runs,
+                            jours, evenements, now, SC.PEREMPTION_ENS_H,
+                            _origine(agg), "aucune donnée d'ensemble")
+
+
+def votes_ensemble(rows):
+    """Votes membre-jour par (site, événement) d'un jeu de lignes d'agrégat
+    (un run par modèle) : DataFrame (model, jour, classable, oui, heures), ou
+    motif d'absence structurelle. Règle unique du contrat et des révisions."""
     votes = {}
     for evt, col, seuil, _ in (_EVT_NEIGE, _EVT_PRECIP):
         collectes = _sites_collectes(SC.ENS_VARIABLES, col)
         for site in SC.SITE_CODES:
             votes[(site, evt)] = (
-                _votes_seuil(dernier[dernier["site"] == site], col, seuil, f"h_{col}")
+                _votes_seuil(rows[rows["site"] == site], col, seuil, f"h_{col}")
                 if site in collectes else f"{col} non collecté au site {site}")
-    village = dernier[dernier["site"] == CLASSIFICATION_SITE]
+    village = rows[rows["site"] == CLASSIFICATION_SITE]
     cat = pd.Series([classify_member_day(p, t, e) for p, t, e in
                      zip(village["precip"], village["t850"], village["epaisseur"])],
                     index=village.index, dtype=object)
@@ -276,9 +285,7 @@ def bloc_ensemble(agg, now=None):
                               "heures": village["h_precip"]})
                 if site == CLASSIFICATION_SITE
                 else f"type de temps défini au site {CLASSIFICATION_SITE} seulement")
-    return _bloc_jour_civil("ensemble", votes, totaux, runs, jours, evenements,
-                            now, SC.PEREMPTION_ENS_H, _origine(agg),
-                            "aucune donnée d'ensemble")
+    return votes
 
 
 def bloc_maille_fine(hd, now=None):

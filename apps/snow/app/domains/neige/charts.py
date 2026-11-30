@@ -381,3 +381,26 @@ def ptype_strip(frise):
         fig, height="strip", legend=None, hovermode="closest", bottom=35,
         bargap=0.1, xaxis=dict(title=None),
         yaxis=dict(visible=False, range=[0, 1], fixedrange=True))
+
+
+def revisions_chart(serie):
+    """Proba affichée d'une date fixe au fil des éditions (reconstruction par
+    cycle). Trou = édition sans donnée classable (jamais tracé à 0) ; rond
+    creux = édition partielle ; losange = composition des modèles changée.
+    ``serie`` = revisions.serie_revisions (≤ ~40 points)."""
+    y = [None if p is None or pd.isna(p) else p * 100 for p in serie["proba"]]
+    symboles = ["diamond" if c is True else
+                "circle-open" if d == "partiel" else "circle"
+                for c, d in zip(serie["composition_changee"], serie["disponibilite"])]
+    delta = ["—" if d is None or pd.isna(d) else f"{d:+.0f} pts"
+             for d in serie["delta_pp"]]
+    fig = go.Figure(go.Scatter(
+        x=serie["edition"], y=y, mode="lines+markers", connectgaps=False,
+        line=dict(color=_ink(), width=1.5),
+        marker=dict(symbol=symboles, size=9, color=_ink()),
+        customdata=np.column_stack([delta, serie["sources"], serie["detail"]]),
+        hovertemplate=("édition %{x|%a %d %Hh} · %{y:.0f} % (%{customdata[0]})"
+                       "<br>%{customdata[1]}<br>oui/classables : "
+                       "%{customdata[2]}<extra></extra>")))
+    return apply_layout(fig, height="compact", legend=None, hovermode="closest",
+                        bottom=45, yaxis=dict(title="%", range=[0, 100]))

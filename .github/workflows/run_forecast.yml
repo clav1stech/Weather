@@ -247,6 +247,9 @@ jobs:
        github.event.inputs.target == 'snow-hd' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '35 */2 * * *'
     runs-on: ubuntu-latest
+    # Filet : 6 flux × 15 min max (timeout de run_flux) + installation, sous la
+    # cadence 2 h du cron — une VM figée ne bloque plus le runner ~45 min.
+    timeout-minutes: 100
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -270,6 +273,9 @@ jobs:
           # token pour uploader les assets du release.
           WEATHER_STORE_WRITE: "1"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Journaux non bufferisés : un process tué (OOM, timeout) laisse sa
+          # trace jusqu'au dernier print au lieu d'un groupe vide.
+          PYTHONUNBUFFERED: "1"
         run: |
           # Les flux neige sont INDÉPENDANTS (APIs, clés et parquets distincts) :
           # l'échec de l'un ne doit jamais empêcher les autres de collecter.
@@ -284,7 +290,9 @@ jobs:
           FAILED=""
           run_flux() {  # run_flux <libellé> <script>
             echo "::group::$1"
-            if python "$2"; then
+            # 15 min par flux : un flux bloqué échoue seul (code 124) au
+            # lieu de consommer le temps des suivants.
+            if timeout 15m python "$2"; then
               OK=$((OK + 1))
             else
               echo "::warning title=Flux neige en échec::$1 ($2) — les autres flux continuent."

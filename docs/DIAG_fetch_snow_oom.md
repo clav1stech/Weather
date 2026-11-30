@@ -1,6 +1,6 @@
 # Diagnostic — panne du flux ensemble neige (`fetch-snow`) par manque de mémoire
 
-État au 2026-11-30 : **cause identifiée et chiffrée, correctif proposé, non codé.**
+État au 2026-11-30 : **cause identifiée et chiffrée ; points 1 et 6 du correctif codés (v3.1.14), points 2-5 à valider.**
 Suivi : issue #43 « Neige · Flux ensemble en panne depuis le 01/10 (OOM du runner) ».
 
 ## Symptômes
@@ -61,6 +61,12 @@ disponible du runner. Le succès isolé du 17/10 indique une zone limite plutôt
    d'un `drop_duplicates` sur la concaténation : ~140 Mo au lieu de ~13 Go, reste générique pour
    tous les flux. Garde-fou complémentaire pour un flux d'ensemble : les mois modifiés sont
    nécessairement ceux des `run_date` du lot frais.
+   **Codé** (`core/store/mirror.py`, test d'équivalence avec l'ancienne implémentation dans
+   `tests/test_store_sync.py`). Banc synthétique de 2 M lignes (schéma proche, libellés `str`) :
+   +246 Mo / 9 s contre +1 348 Mo / 16 s → extrapolé à 17 M lignes ≈ **+2 Go au lieu de
+   ~13 Go**. Le surcoût restant vient surtout du hachage des libellés `str` (le point 4 le
+   réduit). Le pic du process devrait retomber vers celui de `persist` (~8,4 Go) — à confirmer
+   en rejouant `tools/diag_snow_ensemble_memory.py`.
 2. **Lecture bornée par partitions ENTIÈRES** (`store_mirror.load_existing`) : charger en entier
    les mois des `run_date` du lot candidat (seuls réécrivables) ; pour un modèle dont le dernier
    run est dans un mois plus ancien (référence de `mask_stale_tail`), parcourir les partitions de
@@ -70,10 +76,15 @@ disponible du runner. Le succès isolé du 17/10 indique une zone limite plutôt
    entier → refus de TOUT le miroir (aucun upload). Preuve qu'un mois non chargé n'est jamais
    réécrit.
 4. **Libellés `model`/`kind`/`site` en catégories** dès la lecture (~÷2 sur l'existant).
+   Piège : le lot frais reste en `str`, le `concat` de `persist` repasserait la base fusionnée
+   en `object` (plus lourd) ; il faut aligner les catégories des deux côtés et revoir
+   `same_rows` (compare les dtypes) — touche `core/pipeline/ensemble_runs.py`.
 5. **En mode magasin, `persist()` écrit dans un fichier temporaire**, jamais sur le parquet gelé
    suivi par git (sinon il le tronquerait à la fenêtre chargée).
 6. **CI** : `PYTHONUNBUFFERED=1`, `timeout` par flux dans `run_flux`, `timeout-minutes` sur le
    job ; isoler l'ensemble dans son propre job pour qu'une VM tuée ne prive plus les autres flux.
+   **Codé** (v3.1.14) sauf l'isolement en job dédié : `PYTHONUNBUFFERED=1`, `timeout 15m` par
+   flux, `timeout-minutes: 100`.
 
 Inchangé : magasin injoignable / listing vide / téléchargement en échec → le pipeline lève.
 

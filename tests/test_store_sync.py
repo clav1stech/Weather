@@ -69,6 +69,34 @@ def test_changed_months_pure():
     assert changed_months(pd.DataFrame(), combined, "run_date") == ["2026-06", "2026-07"]
 
 
+def _changed_months_concat(existing, combined, time_col):
+    """Ancienne implémentation (concat + drop_duplicates), référence d'équivalence."""
+    changed = pd.concat([existing, combined]).drop_duplicates(keep=False)
+    return sorted(pd.to_datetime(changed[time_col]).dt.strftime("%Y-%m").unique())
+
+
+def test_changed_months_matches_concat_reference():
+    """Empreintes par mois == concat/drop_duplicates : ajout, remplacement d'un
+    couple, aucun changement, mois clos intact, ordre des lignes/colonnes,
+    libellés catégoriels."""
+    base = _df(["2026-06-01", "2026-06-02", "2026-07-01", "2026-07-02"], [1, 2, 3, 4])
+    cases = {
+        "ajout": pd.concat([base, _df(["2026-08-01"], [5])]),
+        "remplacement": base.assign(t850=[1.0, 2.0, 3.0, 9.0]),
+        "retrait": base.iloc[:3],
+        "inchangé": base,
+        "ordre": base.iloc[::-1][["t850", "model", "run_date"]],
+        "catégoriel": base.astype({"model": "category"}),
+    }
+    for name, combined in cases.items():
+        assert changed_months(base, combined, "run_date") == \
+            _changed_months_concat(base, combined, "run_date"), name
+    # Mois clos intact quand seul juillet bouge.
+    assert changed_months(base, cases["remplacement"], "run_date") == ["2026-07"]
+    # Multiensemble : un doublon ajouté est un changement (concat l'aurait raté).
+    assert changed_months(base, pd.concat([base, base.iloc[[0]]]), "run_date") == ["2026-06"]
+
+
 def test_mirror_uploads_only_changed_month():
     """Un mois clos inchangé n'est jamais ré-uploadé (backstop immuable)."""
     with tempfile.TemporaryDirectory() as root:

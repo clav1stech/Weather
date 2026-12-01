@@ -85,4 +85,11 @@ def same_rows(a: pd.DataFrame, b: pd.DataFrame) -> bool:
     non-régression au round-trip split → concat (tests + amorçage Phase 1)."""
     if sorted(a.columns) != sorted(b.columns):
         return False
+    # Égalité ORDONNÉE (cas d'un round-trip parquet, qui conserve l'ordre) :
+    # strictement plus exigeante que l'égalité ensembliste, elle l'implique et
+    # évite deux tris complets sur toutes les colonnes (pic mémoire ×4 d'une
+    # partition pleine). Tout écart retombe sur la comparaison canonique.
+    if len(a) == len(b) and a.reset_index(drop=True).equals(
+            b[list(a.columns)].reset_index(drop=True)):
+        return True
     return _canonical(a).equals(_canonical(b))

@@ -26,6 +26,7 @@ garde anti-régression, fusion (run_date, modèle), écriture atomique).
 import os
 import re
 import sys
+import tempfile
 import datetime as dt
 
 # Scripts lancés par chemin (python apps/snow/pipeline/fetch_ensemble.py) :
@@ -38,9 +39,12 @@ import numpy as np
 import pandas as pd
 
 from apps.snow import snow_config as SC
-from apps.snow.pipeline.store_mirror import load_existing, mirror
+from apps.snow.pipeline.store_mirror import (
+    load_existing_window, mirror, store_write_active,
+)
 from core.pipeline import ensemble_runs as ER
 from core.services import openmeteo as OM
+from core.store.partition import month_key
 
 
 # --------------------------------------------------------------------------- #
@@ -224,7 +228,16 @@ def main():
     print("   Cycle retenu par modèle : " +
           ", ".join(f"{label} {rd.hour:02d}Z" for label, rd in rd_by_model.items()))
 
-    existing = load_existing(SC.DB_ENS_PATH, SC.ENS_SCHEMA, ER.load_existing)
+    # Lecture BORNÉE : un lot ne réécrit que les mois de ses propres run_date
+    # (dédup par couple (run_date, modèle), toujours au sein d'une partition) et
+    # ne se compare qu'au dernier run stocké de chaque modèle (mask_stale_tail).
+    # Charger tout l'historique fait croître la mémoire sans borne
+    # (docs/DIAG_fetch_snow_oom.md). Seuls les mois ≥ `writable_from` sont
+    # réécrivables ; None = base chargée intégralement (hors magasin).
+    existing, writable_from = load_existing_window(
+        SC.DB_ENS_PATH, SC.ENS_SCHEMA, ER.load_existing, time_col="run_date",
+        from_month=month_key(candidate["run_date"].min()),
+        ref_col="model", ref_values=sorted(candidate["model"].unique()))
     fresh, stale, partial = ER.filter_fresh_rows(
         candidate, existing,
         var_cols=SC.ENS_VAR_COLS, id_cols=["kind", "member", "site"],
@@ -246,17 +259,29 @@ def main():
         last = valid["valid_time"].max() if not valid.empty else None
         print(f"   ✅ {model_label} renouvelé — échéances valides jusqu'à {last}")
 
-    combined = ER.persist(
-        fresh, SC.DB_ENS_PATH, schema=SC.ENS_SCHEMA, var_cols=SC.ENS_VAR_COLS,
-        sort_cols=["run_date", "model", "kind", "member", "site", "valid_time"],
-        max_gap_h=SC.PERSIST_MAX_GAP_H, existing=existing)
+    del candidate
+    # En mode magasin, `existing` n'est qu'une fenêtre : persist() écrit dans un
+    # fichier jetable, JAMAIS sur le parquet gelé suivi par git (il le
+    # tronquerait à la fenêtre). Le magasin reste l'unique destination.
+    with tempfile.TemporaryDirectory() as tmp:
+        db_out = (os.path.join(tmp, os.path.basename(SC.DB_ENS_PATH))
+                  if store_write_active() else SC.DB_ENS_PATH)
+        combined = ER.persist(
+            fresh, db_out, schema=SC.ENS_SCHEMA, var_cols=SC.ENS_VAR_COLS,
+            sort_cols=["run_date", "model", "kind", "member", "site", "valid_time"],
+            max_gap_h=SC.PERSIST_MAX_GAP_H, existing=existing)
     n_runs = combined[["run_date", "model"]].drop_duplicates().shape[0]
-    print(f"✅ Base neige mise à jour : {len(combined):,} lignes · "
-          f"{n_runs} run(s) modèle archivés")
-    print(f"   → {SC.DB_ENS_PATH}")
+    if writable_from is None:
+        print(f"✅ Base neige mise à jour : {len(combined):,} lignes · "
+              f"{n_runs} run(s) modèle archivés")
+        print(f"   → {SC.DB_ENS_PATH}")
+    else:
+        print(f"✅ Fenêtre fusionnée : {len(combined):,} lignes · {n_runs} run(s) "
+              f"modèle · mois réécrivables ≥ {writable_from}")
 
     # Magasin = source de vérité de la neige (la CI ne committe plus ces parquets).
-    mirror(existing, combined, SC.DB_ENS_PATH, "run_date")
+    mirror(existing, combined, SC.DB_ENS_PATH, "run_date",
+           writable_from=writable_from)
 
 
 if __name__ == "__main__":

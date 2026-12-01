@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.1.16] - 2026-12-01
+Pipeline neige : lecture bornée du flux ensemble, pic mémoire sous 8 Go.
+
+Le pipeline ensemble ne charge plus tout l'historique du magasin, dont le
+volume faisait croître le pic mémoire au-delà des 16 Go du runner. Il lit en
+entier les mois à partir de celui du plus ancien `run_date` candidat, plus le
+seul dernier run de chaque modèle absent de ces mois (référence de fraîcheur).
+L'envoi au magasin est refusé si un mois antérieur à cette borne a changé : une
+partition lue en partie ne remplace jamais le mois complet. En mode magasin,
+la fusion s'écrit dans un fichier jetable, jamais sur le parquet figé.
+
+Mesure sur 17,4 millions de lignes : 7,0 → 0,37 Go en début de mois,
+11,7 → 7,1 Go au pire cas ; contenu écrit identique, partition par partition.
+
 ## [3.1.15] - 2026-11-30
 Dashboards : le passage à l'heure d'hiver ne fait plus tomber les pages.
 

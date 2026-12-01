@@ -214,8 +214,8 @@ def page_convergence(runs, sig):
         piv = _runs_pivot(sub, site, col) if not sub.empty else None
     if piv is None:
         st.info("Pas encore de runs mean exploitables pour cette variable / ce "
-                "modèle (cas normal : flux mean sans iso 0°, GEFS_MEAN sans "
-                "niveaux de pression, ou historique trop court).")
+                "modèle (cas normal : iso 0° servi par GEFS_MEAN seul, "
+                "ou historique trop court).")
         return
 
     if base != ALL_MODELS:

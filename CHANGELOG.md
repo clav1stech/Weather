@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.1.17] - 2026-12-01
+Pipeline neige : moyenne GEFS collectée en 0,5°, jusqu'ici jamais archivée.
+
+La moyenne GEFS était demandée en 0,25°, dont la fenêtre servie s'arrête vers
+240 h, sous le seuil de complétude de 312 h : chaque run était écarté, et ce
+flux ne portait aucun niveau de pression. `ncep_gefs05_ensemble_mean` couvre
+les 15 jours avec T850, Z500, T500, épaisseur et iso 0 °C ; son cycle se lit
+dans les métadonnées `ncep_gefs05`. Les membres GEFS sont inchangés.
+
 ## [3.1.16] - 2026-12-01
 Pipeline neige : lecture bornée du flux ensemble, pic mémoire sous 8 Go.
 

@@ -91,6 +91,23 @@ def test_get_capabilities_retries_429_without_leaking_key():
     assert session.calls[0][1]["headers"] == {"apikey": "secret"}
 
 
+def test_refusal_reports_server_reason_without_leaking_key():
+    session = _Session(_Response(
+        429, b'{"description": "quota depasse",\n "echo": "secret"}',
+        headers={"Retry-After": "60"}))
+
+    with pytest.raises(RuntimeError) as error:
+        WCS.get_capabilities(
+            session, "https://example.test/GetCapabilities", key="secret",
+            attempts=1)
+
+    message = str(error.value)
+    assert "HTTP WCS 429" in message
+    assert "Retry-After=60" in message
+    assert "quota depasse" in message
+    assert "secret" not in message
+
+
 def test_get_coverage_requires_time_and_rejects_xml_error():
     with pytest.raises(ValueError, match="time"):
         WCS.get_coverage(

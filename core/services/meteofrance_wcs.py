@@ -105,8 +105,22 @@ def _get(session, url, *, key, params, timeout, attempts=3, sleep_fn=None,
     except requests.exceptions.HTTPError as exc:
         raise RuntimeError(
             f"Erreur HTTP WCS {last_response.status_code} après "
-            f"{attempts} tentative(s).") from exc
+            f"{attempts} tentative(s).{_refusal_details(last_response, key)}") from exc
     return last_response
+
+
+def _refusal_details(response, key):
+    """Motif d'un refus, tel que le serveur le donne : un 429 seul ne dit ni
+    quel quota est atteint ni quand il se rouvre. Corps tronqué, clé masquée."""
+    parts = []
+    retry_after = response.headers.get("Retry-After")
+    if retry_after:
+        parts.append(f"Retry-After={retry_after}")
+    body = (getattr(response, "content", b"") or b"").decode("utf-8", "replace")
+    body = " ".join(body.replace(key, "***").split())
+    if body:
+        parts.append(f"réponse : {body[:300]}")
+    return " [" + " · ".join(parts) + "]" if parts else ""
 
 
 def get_capabilities(session, url, *, key, timeout=60, attempts=3,

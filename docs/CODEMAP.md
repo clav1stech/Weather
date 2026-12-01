@@ -60,7 +60,7 @@ sous-systèmes indépendants, reliés uniquement par `config.py` et le parquet :
 │                        sémantique clair/sombre, échelle de risque,      │
 │                        mesures), design.py (feuille de style `wx-*`),   │
 │                        components.py (en-tête, bandeau, carte KPI,      │
-│                        badge, calendrier, état vide, tableaux),         │
+│                        badge, calendrier, grille, état vide, tableaux), │
 │                        nav.py (navigation haute + panneau de contexte), │
 │                        plotly_theme.py (templates + apply_layout),      │
 │                        theme.py (clair/sombre), auth.py, pipeline.py    │
@@ -95,8 +95,11 @@ restent intactes.
   (`apps/snow/app/` : data/db.py + runsets.py + quality.py, domaine
   `domains/neige/` — logic/charts/page, weather_type, contrat (contrat par
   événement du bulletin : fenêtres, couverture, sources, états), bulletin
-  (page d'accueil « Bulletin neige » : grille 7/15 j et date active, lecture
-  du seul contrat), revisions (évolution de la proba d'une date fixe,
+  (page d'accueil « Bulletin neige » : bandeau de la date active, grille
+  7/15 j + tableau, évolution par édition et coupe par altitude en créneaux
+  de 6 h — `creneaux_phase` ; lecture du seul contrat, plus la coupe maille
+  fine déterministe `page.profil_maille_fine` partagée avec la Vue
+  d'ensemble), revisions (évolution de la proba d'une date fixe,
   reconstruite par cycle depuis l'agrégat des membres) —, pages explore, convergence,
   contrôle des runs et lancement local, thème ré-exporté de core/). Point
   d'entrée `snow_app.py` à la racine ; le dashboard s'importe
@@ -180,7 +183,7 @@ dans `config.py` / `snow_config.py` et arrivent en paramètres.
 |---|---|---|
 | `core/ui/tokens.py` | palette SÉMANTIQUE (deux jeux clair/sombre à clés identiques), échelle de risque `risk_0..3`, espacements, rayons, hauteurs de graphique | `tokens`, `risk_color`, `anomaly_color`, `SPACE`, `RADIUS`, `CHART_H` |
 | `core/ui/design.py` | feuille de style générée depuis les jetons (variables `--wx-*`, classes `wx-*`) | `stylesheet` |
-| `core/ui/components.py` | composants rendus à partir des seules classes `wx-*` | `page_header`, `status_banner`, `kpi_card`/`kpi_html`/`kpi_row`, `badge`, `risk_calendar`, `empty_state`, `table_style` |
+| `core/ui/components.py` | composants rendus à partir des seules classes `wx-*` | `page_header`, `status_banner`, `kpi_card`/`kpi_html`/`kpi_row`, `badge`, `risk_calendar` (jour `actif` marqué), `cell_grid` (matrice lignes × colonnes teintées), `empty_state`, `table_style` |
 | `core/ui/nav.py` | registre sectionné de pages (barre du HAUT) + panneau de contexte de la sidebar | `build_navigation`, `context_panel`, `page_slug` |
 | `core/ui/plotly_theme.py` | templates `weather_light`/`weather_dark` + gabarit unique de mise en page des figures | `apply_layout`, `template_name` |
 

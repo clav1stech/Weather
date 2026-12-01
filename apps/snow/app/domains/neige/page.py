@@ -103,6 +103,30 @@ def _tuile_changement_temps(weather, bascule):
     kpi_card("Changement de temps", regime.label, sub=detail)
 
 
+def profil_maille_fine(hd_df, mf_sig, now=None):
+    """Coupe horaire maille fine des prochaines 48 h aux quatre altitudes,
+    partagée par la Vue d'ensemble et le Bulletin : AROME-PI prioritaire sur
+    ses heures, puis AROME-IFS, AROME HD/ICON-D2 (Open-Meteo) ne comblant que
+    les heures absentes. Renvoie (profil combiné, (pi_df, profil PI),
+    (ifs_df, profil IFS)) — les sources servent aux légendes de la page.
+    `now` = instant de référence (heure de Paris naïve) ; None = horloge."""
+    hd_profile = weather_type.hd_vertical_hourly_profile(hd_df, now)
+    pi_df = latest_mf_local_deterministic(mf_sig, SC.AROME_PI_MODEL)
+    ifs_df = latest_mf_local_deterministic(mf_sig, SC.AROME_IFS_MODEL)
+    pi_profile = weather_type.arome_pi_vertical_hourly_profile(pi_df, now)
+    ifs_profile = weather_type.arome_ifs_vertical_hourly_profile(ifs_df, now)
+    combined = weather_type.combine_vertical_hourly_profiles(
+        hd_profile.daily if hd_profile.available else pd.DataFrame(),
+        ifs_profile.daily if ifs_profile.available else pd.DataFrame())
+    combined = weather_type.combine_vertical_hourly_profiles(
+        combined,
+        pi_profile.daily if pi_profile.available else pd.DataFrame())
+    profile = weather_type.VerticalProfileResult(
+        combined, not combined.empty,
+        hd_profile.reason if combined.empty else None)
+    return profile, (pi_df, pi_profile), (ifs_df, ifs_profile)
+
+
 def page_neige(runs, sig):
     page_header("Vue d'ensemble neige — Megève", eyebrow="Suivi")
     sub, flags = latest_complete_run_sub(sig)
@@ -148,20 +172,8 @@ def page_neige(runs, sig):
 
     # ---------------------------- B. Les 2 prochains jours (maille fine) --
     st.subheader("Prochaines 48 heures")
-    hd_profile = weather_type.hd_vertical_hourly_profile(hd_df)
-    pi_df = latest_mf_local_deterministic(mf_sig, SC.AROME_PI_MODEL)
-    ifs_df = latest_mf_local_deterministic(mf_sig, SC.AROME_IFS_MODEL)
-    pi_profile = weather_type.arome_pi_vertical_hourly_profile(pi_df)
-    ifs_profile = weather_type.arome_ifs_vertical_hourly_profile(ifs_df)
-    combined = weather_type.combine_vertical_hourly_profiles(
-        hd_profile.daily if hd_profile.available else pd.DataFrame(),
-        ifs_profile.daily if ifs_profile.available else pd.DataFrame())
-    combined = weather_type.combine_vertical_hourly_profiles(
-        combined,
-        pi_profile.daily if pi_profile.available else pd.DataFrame())
-    profile = weather_type.VerticalProfileResult(
-        combined, not combined.empty,
-        hd_profile.reason if combined.empty else None)
+    profile, (pi_df, pi_profile), (ifs_df, ifs_profile) = profil_maille_fine(
+        hd_df, mf_sig)
     hd_reference = pd.DataFrame()
     if profile.available:
         st.caption("Précipitations posées sur la ligne de chaque altitude "

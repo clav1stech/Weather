@@ -117,6 +117,29 @@ def stylesheet(dark=None):
       .wx-cal-main {{font-size: 1.15rem; font-weight: 650; color: var(--wx-ink); line-height: 1.3;}}
       .wx-cal-sub {{font-size: 0.74rem; color: var(--wx-ink-soft); line-height: 1.35;}}
       .wx-cal-flag {{font-size: 0.74rem; color: var(--wx-ink-faint);}}
+      /* Jour actif : cadre d'accent, la teinte du liseré restant au risque. */
+      .wx-cal-active {{border-color: var(--wx-accent); box-shadow: inset 0 0 0 1px var(--wx-accent);}}
+
+      /* --- Grille de cellules -------------------------------------------- */
+      /* Colonne d'étiquettes plus large, puis une colonne par créneau
+         (--wx-cols, posée par le composant). */
+      .wx-grid {{
+          display: grid; gap: 0.3rem; margin: 0.5rem 0 0.6rem 0;
+          grid-template-columns: minmax(4.2rem, 1.3fr) repeat(var(--wx-cols), minmax(0, 1fr));}}
+      .wx-grid-head {{font-size: 0.72rem; color: var(--wx-ink-faint); text-align: center;}}
+      .wx-grid-label {{font-size: 0.78rem; font-weight: 600; color: var(--wx-ink); align-self: center;}}
+      .wx-grid-cell {{
+          font-size: 0.76rem; text-align: center; padding: 0.32rem 0.15rem;
+          border-radius: var(--wx-radius-sm); background: var(--wx-surface-alt);
+          color: var(--wx-ink-soft); min-width: 0; overflow: hidden; text-overflow: ellipsis;
+          white-space: nowrap; border: 1px solid transparent;}}
+      /* Mélange avec la surface : la teinte reste lisible sous l'encre du
+         thème, clair comme sombre. */
+      .wx-grid-tint {{
+          background: color-mix(in srgb, var(--wx-cell) 45%, var(--wx-surface));
+          color: var(--wx-ink); font-weight: 650;}}
+      .wx-grid-empty {{background: transparent; border: 1px dashed var(--wx-border-strong);
+          color: var(--wx-ink-faint);}}
 
       /* --- État vide ------------------------------------------------------ */
       .wx-empty {{

@@ -383,24 +383,40 @@ def ptype_strip(frise):
         yaxis=dict(visible=False, range=[0, 1], fixedrange=True))
 
 
-def revisions_chart(serie):
-    """Proba affichée d'une date fixe au fil des éditions (reconstruction par
-    cycle). Trou = édition sans donnée classable (jamais tracé à 0) ; rond
-    creux = édition partielle ; losange = composition des modèles changée.
-    ``serie`` = revisions.serie_revisions (≤ ~40 points)."""
-    y = [None if p is None or pd.isna(p) else p * 100 for p in serie["proba"]]
-    symboles = ["diamond" if c is True else
-                "circle-open" if d == "partiel" else "circle"
-                for c, d in zip(serie["composition_changee"], serie["disponibilite"])]
-    delta = ["—" if d is None or pd.isna(d) else f"{d:+.0f} pts"
-             for d in serie["delta_pp"]]
-    fig = go.Figure(go.Scatter(
-        x=serie["edition"], y=y, mode="lines+markers", connectgaps=False,
-        line=dict(color=_ink(), width=1.5),
-        marker=dict(symbol=symboles, size=9, color=_ink()),
-        customdata=np.column_stack([delta, serie["sources"], serie["detail"]]),
-        hovertemplate=("édition %{x|%a %d %Hh} · %{y:.0f} % (%{customdata[0]})"
-                       "<br>%{customdata[1]}<br>oui/classables : "
-                       "%{customdata[2]}<extra></extra>")))
-    return apply_layout(fig, height="compact", legend=None, hovermode="closest",
-                        bottom=45, yaxis=dict(title="%", range=[0, 100]))
+def couleur_evenement(evenement):
+    """Couleur d'un événement du bulletin, reprise des catégories de type de
+    temps (la neige au sommet prend celle du scénario neigeux). None = sans
+    couleur propre (précipitations : complément proche de « sec »)."""
+    cle = "neigeux" if evenement == "neige" else evenement
+    return _WEATHER_STYLE[cle][0] if cle in _WEATHER_STYLE else None
+
+
+def revisions_chart(series):
+    """Probas affichées d'une date fixe au fil des éditions (reconstruction
+    par cycle), un tracé par événement. Trou = édition sans donnée classable
+    (jamais tracé à 0) ; rond creux = édition partielle ; losange =
+    composition des modèles changée. ``series`` = liste de
+    (libellé, couleur, serie, visible) — serie = revisions.serie_revisions
+    (≤ ~40 points) ; couleur None = encre du thème ; visible False = tracé
+    replié dans la légende (activable au clic)."""
+    fig = go.Figure()
+    for nom, couleur, serie, visible in series:
+        y = [None if p is None or pd.isna(p) else p * 100 for p in serie["proba"]]
+        symboles = ["diamond" if c is True else
+                    "circle-open" if d == "partiel" else "circle"
+                    for c, d in zip(serie["composition_changee"],
+                                    serie["disponibilite"])]
+        delta = ["—" if d is None or pd.isna(d) else f"{d:+.0f} pts"
+                 for d in serie["delta_pp"]]
+        couleur = couleur or _ink()
+        fig.add_scatter(
+            x=serie["edition"], y=y, name=nom, mode="lines+markers",
+            connectgaps=False, visible=True if visible else "legendonly",
+            line=dict(color=couleur, width=2),
+            marker=dict(symbol=symboles, size=8, color=couleur),
+            customdata=np.column_stack([delta, serie["sources"], serie["detail"]]),
+            hovertemplate=(f"{nom} · édition %{{x|%a %d %Hh}} · %{{y:.0f}} % "
+                           "(%{customdata[0]})<br>%{customdata[1]}"
+                           "<br>oui/classables : %{customdata[2]}<extra></extra>"))
+    return apply_layout(fig, height="compact", legend="bottom", hovermode="closest",
+                        yaxis=dict(title="%", range=[0, 100]))

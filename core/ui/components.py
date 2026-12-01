@@ -171,17 +171,20 @@ def risk_calendar_html(jours):
         flag    glyphe de réserve (fiabilité…) — optionnel, jamais une couleur
         niveau  niveau de risque 0-3 ou nom sémantique → teinte du liseré
         aide    infobulle (le détail complet, comme le survol d'une heatmap)
+        actif   jour sélectionné ailleurs dans la page — optionnel ; marqué par
+                le cadre, jamais par la teinte
     La COULEUR ne porte qu'un seul signal (le niveau de risque) : tout autre
     qualificatif passe par `flag` ou l'infobulle, jamais par la teinte."""
     cases = []
     for j in jours:
         couleur = couleur_niveau(j.get("niveau", 0))
         aide = f' title="{_esc(j["aide"])}"' if j.get("aide") else ""
+        classe = "wx-cal-day wx-cal-active" if j.get("actif") else "wx-cal-day"
         val = (f'<div class="wx-cal-main">{_esc(j["valeur"])}</div>'
                if j.get("valeur") else "")
         sub = f'<div class="wx-cal-sub">{_esc(j["sub"])}</div>' if j.get("sub") else ""
         flag = f'<div class="wx-cal-flag">{_esc(j["flag"])}</div>' if j.get("flag") else ""
-        cases.append(f'<div class="wx-cal-day" style="--wx-day-color: {couleur};"{aide}>'
+        cases.append(f'<div class="{classe}" style="--wx-day-color: {couleur};"{aide}>'
                      f'<div class="wx-cal-date">{_esc(j.get("date", ""))}</div>'
                      f'{val}{sub}{flag}</div>')
     return f'<div class="wx-cal">{"".join(cases)}</div>'
@@ -194,6 +197,45 @@ def risk_calendar(jours, into=None):
     if not jours:
         return
     _rendu(risk_calendar_html(jours), into)
+
+
+# --------------------------------------------------------------------------- #
+#  Grille de cellules (lignes × colonnes étiquetées)
+# --------------------------------------------------------------------------- #
+def cell_grid_html(colonnes, lignes):
+    """Matrice étiquetée de cellules courtes (phase par altitude et par
+    créneau, par exemple). `colonnes` : en-têtes déjà formatés ; `lignes` :
+    liste de (libellé, cellules), une cellule = dict
+        texte   contenu (str)
+        couleur teinte de la cellule (donnée de l'appelant) — None = cellule
+                neutre (état calme, sans signal)
+        vide    vrai = aucune donnée (cadre pointillé, jamais confondu avec
+                une cellule neutre)
+        aide    infobulle — optionnel"""
+    tete = "".join(f'<div class="wx-grid-head">{_esc(c)}</div>' for c in colonnes)
+    corps = []
+    for libelle, cellules in lignes:
+        corps.append(f'<div class="wx-grid-label">{_esc(libelle)}</div>')
+        for c in cellules:
+            aide = f' title="{_esc(c["aide"])}"' if c.get("aide") else ""
+            if c.get("vide"):
+                classe, style = "wx-grid-cell wx-grid-empty", ""
+            elif c.get("couleur"):
+                # Teinte = DONNÉE (phase…) : variable CSS, la règle reste en feuille.
+                classe, style = "wx-grid-cell wx-grid-tint", f' style="--wx-cell: {c["couleur"]};"'
+            else:
+                classe, style = "wx-grid-cell", ""
+            corps.append(f'<div class="{classe}"{style}{aide}>{_esc(c.get("texte", ""))}</div>')
+    return (f'<div class="wx-grid" style="--wx-cols: {len(colonnes)};">'
+            f'<div></div>{tete}{"".join(corps)}</div>')
+
+
+def cell_grid(colonnes, lignes, into=None):
+    """Grille de cellules teintées — rend une matrice courte (≤ ~8 colonnes)
+    lisible d'un coup d'œil, là où une heatmap Plotly écraserait le texte."""
+    if not lignes:
+        return
+    _rendu(cell_grid_html(colonnes, lignes), into)
 
 
 # --------------------------------------------------------------------------- #

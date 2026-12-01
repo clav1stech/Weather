@@ -27,6 +27,7 @@ from apps.snow import snow_config as SC
 from core.store import (
     GitHubReleaseStore, concat_partitions, mirror_to_store, parse_partition_name,
 )
+from core.store.window import load_window
 
 
 def store_write_active() -> bool:
@@ -79,16 +80,55 @@ def load_existing(db_path, schema, fallback):
                 f"local en porte : listing suspect, collecte interrompue "
                 f"(resynchronisation via apps/snow/pipeline/seed_store.py)")
         return pd.DataFrame(columns=schema)
+    return _align(df, schema)
+
+
+def _align(df, schema):
+    """Réaligne sur le schéma courant (colonne ajoutée après coup → NaN)."""
     for col in schema:
         if col not in df.columns:
             df[col] = float("nan")
     return df[schema]
 
 
-def mirror(existing, combined, db_path, time_col):
+def load_existing_window(db_path, schema, fallback, *, time_col, from_month,
+                         ref_col, ref_values):
+    """Variante BORNÉE de `load_existing` pour un flux volumineux (ensemble) :
+    partitions entières des mois ≥ `from_month` + dernier run de chaque
+    `ref_values` absent de ces mois (core/store/window.py).
+
+    Renvoie (existant, borne d'écriture). Seuls les mois ≥ cette borne
+    (`from_month`) peuvent être réécrits par le miroir
+    (`mirror(..., writable_from=…)`) ; hors magasin, lecture intégrale via
+    `fallback` et None (aucune restriction).
+
+    Mêmes règles que `load_existing` : magasin injoignable ou téléchargement en
+    échec → lève ; aucune partition listée alors que le parquet local porte un
+    historique → lève. Une fenêtre vide malgré des partitions listées est
+    légitime (séries toutes nouvelles) : rien ne peut alors être réécrit hors
+    de `from_month` et suivants."""
+    if not store_write_active():
+        return fallback(db_path, schema), None
+    prefix = os.path.splitext(os.path.basename(db_path))[0]
+    df, n_parts = load_window(
+        _store(), prefix, time_col=time_col, from_month=from_month,
+        ref_col=ref_col, ref_values=ref_values)
+    if n_parts == 0 and not fallback(db_path, schema).empty:
+        raise RuntimeError(
+            f"magasin sans partition pour {prefix} alors que le parquet "
+            f"local en porte : listing suspect, collecte interrompue "
+            f"(resynchronisation via apps/snow/pipeline/seed_store.py)")
+    if df.empty:
+        return pd.DataFrame(columns=schema), from_month
+    return _align(df, schema), from_month
+
+
+def mirror(existing, combined, db_path, time_col, *, writable_from=None):
     """Écrit dans le magasin les partitions modifiées d'un flux neige (collecte :
-    rien n'est jamais retiré). No-op si le magasin n'est pas actif."""
+    rien n'est jamais retiré). No-op si le magasin n'est pas actif.
+    `writable_from` : cf. `load_existing_window`."""
     if not store_write_active():
         return []
-    return mirror_to_store(_store(), existing, combined, db_path, time_col)
+    return mirror_to_store(_store(), existing, combined, db_path, time_col,
+                           writable_from=writable_from)
 

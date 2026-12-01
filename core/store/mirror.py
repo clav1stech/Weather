@@ -71,16 +71,30 @@ def changed_months(existing, combined, time_col) -> list:
             if not np.array_equal(a.get(k, empty), b.get(k, empty))]
 
 
-def mirror_to_store(store, existing, combined, db_path, time_col, *, log=print):
+def mirror_to_store(store, existing, combined, db_path, time_col, *, log=print,
+                    writable_from=None):
     """Uploade vers `store` les partitions mensuelles modifiées de `combined`
     (le préfixe d'asset se déduit du basename de `db_path`). Encapsulé pour ne
     JAMAIS faire échouer le pipeline appelant. Renvoie la liste des partitions
-    effectivement vérifiées (vide si rien à faire ou si le miroir a échoué)."""
+    effectivement vérifiées (vide si rien à faire ou si le miroir a échoué).
+
+    `writable_from` (clé « YYYY-MM ») : borne de la lecture bornée
+    (core/store/window.py) — les mois ≥ cette clé ont été chargés EN ENTIER
+    (ou n'ont pas encore de partition), les mois antérieurs n'en portent qu'un
+    extrait. Si un mois modifié est antérieur, TOUT le miroir est refusé avant
+    le moindre upload : sa tranche de `combined` effacerait le reste de la
+    partition. None = base chargée intégralement, aucune restriction."""
     done = []
     try:
         months = changed_months(existing, combined, time_col)
         if not months:
             return done
+        if writable_from is not None:
+            outside = [m for m in months if m < writable_from]
+            if outside:
+                raise RuntimeError(
+                    f"mois modifié(s) non chargé(s) en entier : {', '.join(outside)} "
+                    "— aucun upload")
         prefix = os.path.splitext(os.path.basename(db_path))[0]
         c_month = _month_codes(combined, time_col)
         with tempfile.TemporaryDirectory() as tmp:

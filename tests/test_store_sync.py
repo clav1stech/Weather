@@ -87,10 +87,27 @@ def test_changed_months_matches_concat_reference():
         "inchangé": base,
         "ordre": base.iloc[::-1][["t850", "model", "run_date"]],
         "catégoriel": base.astype({"model": "category"}),
+        "nouveau mois": pd.concat([base, _df(["2026-09-03 06:00"], [7])]),
+        # Run de fin de mois dont les échéances débordent sur le mois suivant :
+        # la clé de partition est run_date, seul le mois du run change.
+        "run à cheval": pd.concat([base, _df(["2026-07-31 18:00"], [8]).assign(
+            valid_time=pd.Timestamp("2026-08-02"))]).assign(
+            valid_time=lambda d: d["valid_time"].fillna(d["run_date"])),
+        "NaN introduit": base.assign(t850=[1.0, float("nan"), 3.0, 4.0]),
     }
+    base = base.assign(valid_time=base["run_date"])
+    cases = {k: (v if "valid_time" in v else v.assign(valid_time=v["run_date"]))
+             for k, v in cases.items()}
+    base_nan = base.assign(t850=[1.0, float("nan"), 3.0, 4.0])
+    # NaN déjà présents des deux côtés : NaN == NaN, aucun mois modifié.
+    assert changed_months(base_nan, base_nan.iloc[::-1], "run_date") == []
+    assert _changed_months_concat(base_nan, base_nan.iloc[::-1], "run_date") == []
     for name, combined in cases.items():
         assert changed_months(base, combined, "run_date") == \
             _changed_months_concat(base, combined, "run_date"), name
+    assert changed_months(base, cases["nouveau mois"], "run_date") == ["2026-09"]
+    assert changed_months(base, cases["run à cheval"], "run_date") == ["2026-07"]
+    assert changed_months(base, cases["NaN introduit"], "run_date") == ["2026-06"]
     # Mois clos intact quand seul juillet bouge.
     assert changed_months(base, cases["remplacement"], "run_date") == ["2026-07"]
     # Multiensemble : un doublon ajouté est un changement (concat l'aurait raté).

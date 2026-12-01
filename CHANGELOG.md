@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.2.0-rc.7] - 2026-12-01
+Pipeline neige : lecture bornée du flux ensemble, pic mémoire sous 8 Go.
+
+Le pipeline ensemble ne charge plus tout l'historique du magasin, dont le
+volume faisait croître le pic mémoire au-delà des 16 Go du runner.
+- `core/store/window.py` : partitions entières des mois ≥ mois du plus ancien
+  `run_date` candidat, plus le seul dernier run de chaque modèle absent de ces
+  mois (référence de fraîcheur), lu par filtres pyarrow.
+- `mirror_to_store(..., writable_from=…)` : refus de tout upload si un mois
+  antérieur à la borne a changé.
+- En mode magasin, `persist()` écrit dans un fichier jetable, jamais sur le
+  parquet gelé.
+- `same_rows` : égalité ordonnée tentée avant la comparaison canonique, sans
+  affaiblir la vérification des partitions uploadées.
+- `tools/diag_snow_ensemble_memory.py --synthetic` : mesure sans réseau.
+
+Mesure sur l'instantané du 01/12 (17,4 M lignes) : 7,0 → 0,37 Go en début de
+mois, 11,7 → 7,1 Go au pire cas (partition pleine de 8,8 M lignes réécrite) ;
+contenu écrit identique, partition par partition.
+
 ## [3.2.0-rc.6] - 2026-12-01
 Bulletin neige : révisions de probabilité pour une date fixe.
 

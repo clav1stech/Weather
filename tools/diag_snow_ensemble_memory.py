@@ -16,11 +16,19 @@ est trompeuse (compression/swap : elle retombe alors que la mémoire allouée
 explose) — on y lit `phys_footprint` via libproc, équivalent du « peak memory
 footprint » de `/usr/bin/time -l`. Ailleurs (Linux, runner CI) : RSS psutil.
 
+Mode `--synthetic=<run_date>` (sans réseau) : le lot candidat est le dernier
+run stocké de chaque modèle, décalé à <run_date> (run_date et valid_time) avec
+des valeurs perturbées de +0,3 — donc frais. Lecture filtrée des seules lignes
+utiles, sans effet notable sur la mémoire mesurée. Un <run_date> en fin de mois
+plein (ex. 2026-09-30T18:00) reproduit le pire cas : réécriture d'une partition
+complète.
+
 Usage :
     gh release download data-store --pattern 'db_megeve_20??-??.parquet' \
         -D <work>/store_snapshot
     pip install psutil            # hors macOS uniquement
-    PYTHONUNBUFFERED=1 python tools/diag_snow_ensemble_memory.py <repo> <work>
+    PYTHONUNBUFFERED=1 python tools/diag_snow_ensemble_memory.py <repo> <work> \
+        [--synthetic=2026-09-30T18:00]
 """
 import json
 import os
@@ -34,6 +42,8 @@ WORKDIR = os.path.abspath(sys.argv[2])
 SNAP = os.path.join(WORKDIR, "store_snapshot")
 WORK = os.path.join(WORKDIR, "store_work")
 PAY = os.path.join(WORKDIR, "payloads.json")
+SYNTH = next((a.split("=", 1)[1] for a in sys.argv[3:]
+              if a.startswith("--synthetic=")), None)
 sys.path.insert(0, REPO)
 
 
@@ -114,9 +124,38 @@ os.environ["WEATHER_STORE_WRITE"] = "1"
 SM._store = lambda: LocalDirStore(WORK)
 SC.DB_ENS_PATH = os.path.join(WORKDIR, "out", "db_megeve.parquet")
 
+def _synthetic_candidate(target):
+    """Dernier run stocké de chaque modèle, décalé à `target`, valeurs +0,3."""
+    import glob
+
+    import pandas as pd
+
+    target = pd.Timestamp(target)
+    files = sorted(glob.glob(os.path.join(SNAP, "db_megeve_20??-??.parquet")))
+    keys = pd.concat([pd.read_parquet(f, columns=["model", "run_date"])
+                      .groupby("model")["run_date"].max().reset_index() for f in files])
+    latest = keys.groupby("model")["run_date"].max()
+    parts = []
+    for f in files:
+        sub = pd.read_parquet(f, filters=[[("model", "==", m), ("run_date", "==", t)]
+                                          for m, t in latest.items()])
+        parts.append(sub)
+    cand = pd.concat(parts, ignore_index=True)
+    shift = target - cand["run_date"]
+    cand["run_date"] = target
+    cand["valid_time"] = cand["valid_time"] + shift
+    cand[SC.ENS_VAR_COLS] = cand[SC.ENS_VAR_COLS] + 0.3
+    return cand[SC.ENS_SCHEMA]
+
+
 # Réponses API : rejouées depuis le cache, sinon capturées puis sauvegardées.
 _cache = {}
-if os.path.exists(PAY):
+if SYNTH:
+    _cand = _synthetic_candidate(SYNTH)
+    FE.fetch_members_payload = lambda: None
+    FE.fetch_mean_payload = lambda: None
+    FE.parse_payloads = lambda members, mean, now=None: _cand.copy()
+elif os.path.exists(PAY):
     import pandas as pd
 
     with open(PAY) as fh:
@@ -140,7 +179,8 @@ else:
 FE.fetch_members_payload = step("fetch API membres")(FE.fetch_members_payload)
 FE.fetch_mean_payload = step("fetch API mean")(FE.fetch_mean_payload)
 FE.parse_payloads = step("parse")(FE.parse_payloads)
-FE.load_existing = step("load_existing (magasin)")(SM.load_existing)
+FE.load_existing_window = step("load_existing_window (magasin)")(
+    SM.load_existing_window)
 ER.filter_fresh_rows = step("filter_fresh_rows")(ER.filter_fresh_rows)
 ER.drop_regressions = step("  persist/drop_regressions")(ER.drop_regressions)
 ER.persist = step("persist (fusion+tri+écriture)")(ER.persist)

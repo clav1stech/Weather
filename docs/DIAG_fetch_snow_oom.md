@@ -1,6 +1,6 @@
 # Diagnostic — panne du flux ensemble neige (`fetch-snow`) par manque de mémoire
 
-État au 2026-11-30 : **cause identifiée et chiffrée ; points 1 et 6 du correctif codés (v3.1.14), points 2-5 à valider.**
+État au 2026-12-01 : **points 1 et 6 codés en v3.1.14, points 2, 3 et 5 en v3.2.0-rc.7 ; point 4 et isolement du flux en job dédié non retenus à ce stade.**
 Suivi : issue #43 « Neige · Flux ensemble en panne depuis le 01/10 (OOM du runner) ».
 
 ## Symptômes
@@ -91,6 +91,35 @@ Inchangé : magasin injoignable / listing vide / téléchargement en échec → 
 Cible estimée (à vérifier après codage) : pic ~20 Go → **3-4 Go** avec 1+2+4, y compris en fin
 de mois (partition pleine ~8,7 M lignes) ; ~8,4 Go (pic de `persist`) avec le seul point 1.
 
+## Lecture bornée (v3.2.0-rc.7)
+
+- `core/store/window.load_window` : partitions ENTIÈRES des mois ≥ mois du plus ancien
+  `run_date` candidat (tout mois postérieur compris), plus, pour chaque modèle absent de ces
+  mois, son seul dernier run, extrait des partitions antérieures par filtres pyarrow (référence
+  de `mask_stale_tail`). `apps/snow/pipeline/store_mirror.load_existing_window` lie cette
+  lecture au flux ensemble ; `load_existing` (lecture intégrale) reste celle des autres flux.
+- `mirror_to_store(..., writable_from=…)` : un mois modifié antérieur à la borne → refus de
+  TOUT le miroir, aucun upload. Un mois sans partition encore (premier poll du mois) est
+  réécrivable : il est vide par définition.
+- `persist()` écrit dans un fichier jetable en mode magasin, jamais sur le parquet gelé.
+- `same_rows` tente d'abord l'égalité ordonnée (un round-trip parquet conserve l'ordre), plus
+  exigeante que l'égalité ensembliste, avant le repli canonique inchangé : la vérification de
+  chaque partition uploadée n'est pas affaiblie, elle évite seulement deux tris complets.
+
+Mesure (Linux, 4 vCPU / 15 Go, RSS échantillonnée 20 ms + `ru_maxrss`), instantané du
+magasin du 2026-12-01 (17,44 M lignes), lot synthétique de 98 640 lignes
+(`--synthetic`, l'API étant injoignable depuis l'environnement de mesure) :
+
+| Scénario | Avant | Après |
+|---|---|---|
+| Run du 01/12 06Z (partition du mois quasi vide) | 7,0 Go | **0,37 Go** |
+| Run du 30/09 18Z (réécriture d'une partition pleine, 8,8 M lignes) | 11,7 Go | **7,1 Go** |
+
+Le second scénario borne le pire cas : la fenêtre ne dépasse jamais un mois plein et les
+mois suivants. Le pic restant (miroir de la partition pleine : écriture, relecture,
+comparaison) ne croît plus avec l'historique. Magasins de travail avant/après comparés
+partition par partition : mêmes lignes, même ordre, mêmes partitions réécrites.
+
 ## Tests prévus (sans réseau, `LocalDirStore`)
 
 - Aucune partition hors fenêtre écrite ; refus du miroir par `allowed_months` ; round-trip
@@ -108,6 +137,8 @@ W=<dossier de travail hors dépôt>
 gh release download data-store --pattern 'db_megeve_20??-??.parquet' -D "$W/store_snapshot"
 pip install psutil   # hors macOS
 PYTHONUNBUFFERED=1 python tools/diag_snow_ensemble_memory.py "$PWD" "$W"
+# sans réseau, pire cas (partition pleine réécrite) :
+PYTHONUNBUFFERED=1 python tools/diag_snow_ensemble_memory.py "$PWD" "$W" --synthetic=2026-09-30T18:00
 ```
 
 Le premier passage appelle l'API et met les réponses en cache (`$W/payloads.json`) ; les

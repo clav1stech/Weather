@@ -81,6 +81,9 @@ ENS_MODELS = [
 ]
 # Flux mean/spread : mêmes familles, labels suffixés _MEAN (couples séparés,
 # cf. ci-dessus). Mêmes cycles/horizons que la famille membre.
+# GEFS : la moyenne se prend en 0,5° — le 0,25° s'arrête vers 240 h (sous le
+# seuil de complétude) et ne sert aucun niveau de pression. Son cycle se lit
+# dans ses propres métadonnées, publiées après celles du 0,25°.
 MEAN_MODELS = [
     {"api": "ecmwf_ifs025_ensemble_mean", "label": "ECMWF_MEAN",
      "base_label": "ECMWF", "cycles": [0, 6, 12, 18], "expected_cycles": [0, 12],
@@ -88,9 +91,9 @@ MEAN_MODELS = [
     {"api": "ecmwf_aifs025_ensemble_mean", "label": "AIFS_MEAN",
      "base_label": "AIFS", "cycles": [0, 6, 12, 18], "expected_cycles": [0, 6, 12, 18],
      "horizon_h": 336, "meta_slug": "ecmwf_aifs025_ensemble"},
-    {"api": "ncep_gefs025_ensemble_mean", "label": "GEFS_MEAN",
+    {"api": "ncep_gefs05_ensemble_mean", "label": "GEFS_MEAN",
      "base_label": "GEFS", "cycles": [0, 6, 12, 18], "expected_cycles": [0, 6, 12, 18],
-     "horizon_h": 336, "meta_slug": "ncep_gefs025"},
+     "horizon_h": 336, "meta_slug": "ncep_gefs05"},
 ]
 
 # Variables du flux ensemble — une ligne = une colonne du parquet.
@@ -107,9 +110,8 @@ MEAN_MODELS = [
 #
 # Trous STRUCTURELS constatés en conditions réelles → NaN, jamais une panne :
 # AIFS ne publie ni freezing_level_height, ni snow_depth, ni wind_gusts_10m ;
-# le flux mean ne sert pas freezing_level_height ; GEFS_MEAN n'a pas les
-# niveaux de pression (t850/z500/t500/z1000 → épaisseur NaN). Même discipline
-# que z500 côté canicule : dégradation silencieuse.
+# les flux mean ECMWF/AIFS ne servent pas freezing_level_height. Même
+# discipline que z500 côté canicule : dégradation silencieuse.
 ENS_VARIABLES = [
     {"api": "temperature_2m",              "col": "t2m",    "sites": ["village", "sommet"], "spread": True},
     {"api": "temperature_850hPa",          "col": "t850",   "sites": ["village"], "spread": True},

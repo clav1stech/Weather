@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.2.0-rc.8] - 2026-12-02
+Bulletin neige : mise en page alignée sur la maquette.
+
+Réorganisation de la page d'accueil du dashboard neige, valeurs affichées
+inchangées.
+- Bandeau de la date active : scénario dominant, édition, fraîcheur et origine
+  des données.
+- Grille 7/15 jours avec jour actif marqué, complétée d'un tableau des
+  probabilités.
+- Évolution multi-événements par édition.
+- Coupe pluie/neige par altitude en créneaux de 6 h (`creneaux_phase`), profil
+  maille fine partagé avec la Vue d'ensemble (`page.profil_maille_fine`).
+- `core/ui` : grille de cellules teintées `cell_grid`, jour `actif` du
+  calendrier de risque.
+
 ## [3.2.0-rc.7] - 2026-12-01
 Pipeline neige : lecture bornée du flux ensemble, pic mémoire sous 8 Go.
 

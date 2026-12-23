@@ -63,8 +63,7 @@ def daily_snowfall(sub_site):
     piv = member_matrix(sub_site, "neige")
     if piv is None or not piv.notna().any(axis=None):
         return None
-    dates = pd.to_datetime(piv.index).normalize()
-    daily = piv.groupby(dates).sum(min_count=1)
+    daily = piv.groupby(weather_type.jour_civil(piv.index.to_series())).sum(min_count=1)
     n = daily.notna().sum(axis=1)
     out = pd.DataFrame({
         "date": daily.index,

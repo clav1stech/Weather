@@ -749,7 +749,7 @@ def ensemble_daily_weather_types(sub_site, now=None, regional_sub=None,
     now = pd.Timestamp(now or pd.Timestamp.now())
     today = now.normalize()
     work = sub_site[sub_site["valid_time"] >= now].copy()
-    work["date"] = pd.to_datetime(work["valid_time"]).dt.normalize()
+    work["date"] = jour_civil(work["valid_time"])
     work["jour"] = (work["date"] - today).dt.days
     work = work[(work["jour"] >= 0)
                 & (work["jour"] <= SC.HORIZON_REGIMES[-1]["max_j"])]
@@ -793,7 +793,7 @@ def ensemble_daily_weather_types(sub_site, now=None, regional_sub=None,
                     f"{model_label} absent du parquet régional")
                 return
             regional = regional[regional["valid_time"] >= now]
-            regional["date"] = pd.to_datetime(regional["valid_time"]).dt.normalize()
+            regional["date"] = jour_civil(regional["valid_time"])
             regional["jour"] = (regional["date"] - today).dt.days
             regional = regional[(regional["jour"] >= 0)
                                 & (regional["jour"]

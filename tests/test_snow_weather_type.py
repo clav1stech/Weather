@@ -10,7 +10,7 @@ import pandas as pd
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 
-from apps.snow.app.domains.neige import weather_type as WT  # noqa: E402
+from apps.snow.app.domains.neige import logic, weather_type as WT  # noqa: E402
 from apps.snow import snow_config as SC  # noqa: E402
 
 
@@ -244,6 +244,16 @@ def test_bilan_quotidien_valeur_de_minuit_compte_pour_la_veille():
     dates = pd.Series(pd.to_datetime(["2027-01-10 23:00", "2027-01-11 00:00",
                                       "2027-01-11 01:00"]))
     assert WT.jour_civil(dates).dt.day.tolist() == [10, 10, 11]
+
+
+def test_cumul_de_minuit_compte_pour_la_veille_dans_les_bilans_d_ensemble():
+    data = _ensemble_members()
+    data = data[data["valid_time"] == data["valid_time"].min()].copy()
+    data["valid_time"] = pd.Timestamp("2026-01-12 00:00")
+    data["neige"] = 2.0
+    veille = [pd.Timestamp("2026-01-11")]
+    assert WT.ensemble_daily_weather_types(data, now=NOW).daily["date"].tolist() == veille
+    assert logic.daily_snowfall(data)["date"].tolist() == veille
 
 
 def test_coupe_hd_est_strictement_limitee_aux_prochaines_48h():

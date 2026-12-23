@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.0-rc.10] - 2026-12-23
+Vue d'ensemble neige : le cumul de 00:00 compte pour la veille.
+
+- Type de temps et cumuls de neige des ensembles, dont le KPI « jour à neige » :
+  journée civile de `weather_type.jour_civil`, comme le bulletin.
+- Le dernier jour réduit à la seule valeur de 00:00 n'est plus affiché.
+
 ## [3.2.0-rc.9] - 2026-12-23
 Dashboards : dates en français et correctifs d'affichage de la recette hivernale.
 

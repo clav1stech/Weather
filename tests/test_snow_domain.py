@@ -59,7 +59,7 @@ def _neige_par_heure(h, member):
     # Uniforme entre modèles/membres (plusieurs membres positifs, cf. demande) :
     # simplifie le calcul attendu sans invalider la mécanique testée (somme
     # par membre puis stats entre membres — cf. logic.daily_snowfall).
-    return CUMUL_CIBLE_PAR_JOUR[h // 24] / 24
+    return CUMUL_CIBLE_PAR_JOUR[(h - 1) // 24] / 24
 
 
 def _iso0_par_heure(h, member):
@@ -88,7 +88,8 @@ def _village_sub():
 
 
 def _sommet_sub():
-    return _member_rows("sommet", "neige", _neige_par_heure, HOURS)
+    # Valeur à t = cumul de ]t − 1 h, t] : la journée va de 01:00 à 00:00.
+    return _member_rows("sommet", "neige", _neige_par_heure, range(1, 97))
 
 
 def test_daily_snowfall_matches_designed_cumuls():

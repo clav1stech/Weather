@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.18] - 2026-12-23
+Pipeline : fin du scrape legacy et du contrôle croisé automatiques.
+
+Les deux crons Météociel (0Z/12Z) sont retirés ; le scrape et le contrôle
+croisé se lancent désormais à la main (`workflow_dispatch`). Les xlsx déjà
+collectés sont conservés.
+
 ## [3.1.17] - 2026-12-01
 Pipeline neige : moyenne GEFS collectée en 0,5°, jusqu'ici jamais archivée.
 

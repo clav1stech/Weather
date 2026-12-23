@@ -4,10 +4,8 @@ on:
   schedule:
     # Open-Meteo (API, source principale) : toutes les 2h.
     - cron: '15 */2 * * *'
-    # Météociel (legacy, sauvegarde + comparaison) : seulement à ses cycles réels
-    # 0Z/12Z, publiés en intégralité avec retard (~midi / minuit heure de Paris).
-    - cron: '15 10 * * *'   # 0Z
-    - cron: '15 22 * * *'   # 12Z
+    # Météociel (legacy + contrôle croisé) : aucun cron, lancement manuel seul
+    # (target=legacy ou both).
     # Tx/Tn haute résolution (API Forecast, flux annexe) : toutes les 2h,
     # décalé de 30 min du fetch-api (créneaux distincts, aucun lien de push
     # depuis la coupure des commits de parquet — écriture magasin seule).
@@ -422,10 +420,8 @@ jobs:
 
   scrape-legacy:
     if: |
-      (github.event_name == 'workflow_dispatch' &&
-      (github.event.inputs.target == 'both' || github.event.inputs.target == 'legacy' || github.event.inputs.target == 'all')) ||
-      github.event.schedule == '15 10 * * *' ||
-      github.event.schedule == '15 22 * * *'
+      github.event_name == 'workflow_dispatch' &&
+      (github.event.inputs.target == 'both' || github.event.inputs.target == 'legacy' || github.event.inputs.target == 'all')
     runs-on: ubuntu-latest
     concurrency:
       group: weather-data-push
@@ -442,23 +438,11 @@ jobs:
       - name: Install Dependencies
         run: pip install requests pandas pyarrow beautifulsoup4 openpyxl
 
-      - name: Resolve run label
-        id: run_label
-        run: |
-          if [ "${{ github.event.schedule }}" = "15 10 * * *" ]; then
-            LABEL="0Z"
-          elif [ "${{ github.event.schedule }}" = "15 22 * * *" ]; then
-            LABEL="12Z"
-          else
-            LABEL="${{ github.event.inputs.legacy_run }}"
-          fi
-          echo "label=$LABEL" >> "$GITHUB_OUTPUT"
-
       - name: Scrape Météociel (legacy)
-        run: python Forecast_legacy.py ${{ steps.run_label.outputs.label }}
+        run: python Forecast_legacy.py ${{ github.event.inputs.legacy_run }}
 
       - name: Cross-check legacy vs Open-Meteo
-        run: python validate_cross_pipeline.py ${{ steps.run_label.outputs.label }}
+        run: python validate_cross_pipeline.py ${{ github.event.inputs.legacy_run }}
 
       - name: Commit and Push Legacy Data
         run: |
@@ -475,7 +459,7 @@ jobs:
           # cadence 2×/j sur créneaux réservés — accepté tel quel.
           shopt -s nullglob
           git add legacy/*.xlsx data/*.csv
-          git diff-index --quiet HEAD || git commit -m "Pipeline: scrape legacy + contrôle croisé (${{ steps.run_label.outputs.label }})"
+          git diff-index --quiet HEAD || git commit -m "Pipeline: scrape legacy + contrôle croisé (${{ github.event.inputs.legacy_run }})"
           n=0
           until git pull --rebase origin "${GITHUB_REF_NAME}" && git push; do
             n=$((n + 1))

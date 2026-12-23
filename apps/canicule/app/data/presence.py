@@ -19,8 +19,7 @@ import streamlit as st
 
 import config as C
 import validate_cross_pipeline as V  # helpers de lecture des xlsx legacy (Météociel)
-from app.runtime import VAR
-from app.data.db import load_db, _run_utc_naive
+from app.data.db import _run_utc_naive, runs_index
 
 _CYCLES_BY_LABEL = {m["label"]: m["cycles"] for m in C.MODELS}
 _LEGACY_FILE_RE = re.compile(r"Forecast-(\d{8})-(.+)\.xlsx$", re.IGNORECASE)
@@ -34,28 +33,19 @@ def openmeteo_presence(sig):
     cycle (config `cycles`) — sert à distinguer une absence anormale d'un cycle où
     le modèle ne tourne simplement pas (ex. GEM à 6Z/18Z).
 
-    Cachée (clé `sig`, invalidée comme load_db par redéploiement / Rafraîchir) :
-    balayage groupby O(N) de toute la base, sinon repayé à chaque rerun des pages
-    Convergence et Contrôle. Le résultat (une ligne par run×modèle) est minuscule."""
-    df = load_db(sig)
+    Couvre TOUT l'historique (index des runs), jamais la fenêtre en mémoire :
+    un run ancien absent d'ici passerait pour jamais collecté."""
+    g = runs_index(sig)
     cols = ["run_date", "model", "n_members", "first_vt", "last_vt",
             "lead_h", "run_utc", "cycle_h", "expected"]
-    if df.empty:
+    g = g[g["last_vt"].notna()].reset_index(drop=True)
+    if g.empty:
         return pd.DataFrame(columns=cols)
-    v = df.dropna(subset=[VAR])
-    g = v.groupby(["run_date", "model"], as_index=False).agg(
-        n_members=("member", "nunique"),
-        first_vt=("valid_time", "min"),
-        last_vt=("valid_time", "max"))
     # lead_h = horizon mesuré uniquement sur les échéances post-cycle (valid_time ≥ run_date).
     # Les données antérieures (rebouchage API depuis 00h local) ne reflètent pas l'horizon
     # réel du cycle. NaN si aucune échéance post-cycle valide → affiché comme ✗ absent.
-    v_fut = v[v["valid_time"] >= v["run_date"]]
-    g_fut = (v_fut.groupby(["run_date", "model"])["valid_time"]
-             .max().rename("last_vt_fut").reset_index())
-    g = g.merge(g_fut, on=["run_date", "model"], how="left")
     g["lead_h"] = (g["last_vt_fut"] - g["run_date"]).dt.total_seconds() / 3600
-    g = g.drop(columns=["last_vt_fut"])
+    g = g.drop(columns=["last_vt_fut", "has_z500"])
     g["run_utc"] = g["run_date"].map(_run_utc_naive)
     g["cycle_h"] = g["run_utc"].map(lambda t: t.hour)
     g["expected"] = g.apply(

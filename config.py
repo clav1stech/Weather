@@ -321,10 +321,18 @@ DB_PATH = os.path.join(DATA_DIR, "database_paris.parquet")
 # Parquet COLD de l'archivage hot/cold (docs/DESIGN_archivage_pipeline.md,
 # mécanique core/pipeline/hot_cold.py) — NON ACTIVÉ tant que l'utilisateur n'a
 # pas validé la bascule : le fichier n'existe pas encore, le dashboard le relit
-# de façon transparente dès qu'il apparaîtra (load_db concatène hot + archive).
+# de façon transparente dès qu'il apparaîtra (app/data/db.py lit hot + archive).
 # Le rollover se lance via tools/rollover_canicule.py (workflow_dispatch
 # manuel uniquement, jamais un cron tant que non validé).
 DB_ARCHIVE_PATH = os.path.join(DATA_DIR, "database_paris_archive.parquet")
+# Jours de runs tenus en mémoire par le dashboard, comptés depuis le DERNIER run
+# stocké ; un run plus ancien est lu à la demande (app/data/db.py).
+DB_WINDOW_DAYS = 10
+# Jours de runs de la page Convergence : au-delà de l'horizon de 16 j, un run ne
+# porte plus aucune date à venir ; 1 j de marge garde le run précédent du plus ancien.
+CONVERGENCE_WINDOW_DAYS = 17
+# Runs antérieurs comparés au run de référence (barres de révision).
+CONVERGENCE_N_PRECEDENTS = 5
 HOT_RETENTION_DAYS = 35   # fenêtre HOT (design §3 : horizon 16 j + convergence + marge)
 # Parquet SÉPARÉ pour le flux Tx/Tn HD : pas un ensemble (aucun `member`), le
 # mélanger à DB_PATH casserait la sémantique de la base plate principale.

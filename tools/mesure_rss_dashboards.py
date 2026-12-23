@@ -177,7 +177,8 @@ def _parcourir_selecteurs(at, max_options):
         # format_func du harnais (TESTING_KEY), réenregistré par la page à
         # chaque rerun — jamais un libellé passé en valeur à la vraie fonction.
         formate = w.value is not None and w.value not in w.options
-        options = list(w.options)[:max_options]
+        # La DERNIÈRE option aussi : le run le plus ancien, lu à la demande.
+        options = list(dict.fromkeys([*w.options[:max_options], *w.options[-1:]]))
         for opt in options:
             widgets = getattr(at, type_)
             if rang >= len(widgets):

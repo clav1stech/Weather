@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+import config as C
 from app.data.db import _run_utc_naive, utc_cycle
 from app.data.presence import openmeteo_presence
 from app.data.runsets import (
@@ -40,6 +41,7 @@ def page_convergence(runs, sig):
     # La recherche se fait sur tous les cycles (pas seulement 0Z/12Z) : le filtre
     # d'affichage de `_convergence_runs` allège l'axe des runs tracés mais ne fait pas
     # disparaître un run 6Z/18Z par ailleurs valide de la recherche de backfill.
+    # Limité aux runs portant encore des dates à venir (C.CONVERGENCE_WINDOW_DAYS).
     # Ce calcul lourd (une passe de backfill par run affiché) est mémoïsé par
     # convergence_long (clé de donnée) : recalculé une seule fois par run, pas à
     # chaque interaction de la page.
@@ -48,12 +50,28 @@ def page_convergence(runs, sig):
         st.warning("Données insuffisantes.")
         return
 
+    # Rempli plus bas : l'avertissement couvre aussi le run de référence choisi.
+    zone_avertissement = st.container()
+
+    # ── 1. Révisions vs runs précédents ──
+    st.subheader("Révisions de la médiane vs runs précédents")
+    st.caption("Chaque barre = écart de la médiane de ce run vs un run antérieur, "
+               "pour une même date. Rouge = hausse, bleu = baisse.")
+    idx = st.selectbox("Run de référence", runs.index,
+                       format_func=lambda i: runs.loc[i, "label"], key="conv_run_sel")
+    ref_run = runs.loc[idx]
+    ref_long = long[long["run_dt"] <= ref_run["run_date"]]
+    if ref_long["run_dt"].nunique() <= C.CONVERGENCE_N_PRECEDENTS:
+        # Référence archivée (ou précédents hors des runs récents) : calcul à la demande.
+        ref_long, ref_src = convergence_long(sig, ref_run["run_date"])
+        backfill_src = {**backfill_src, **ref_src}
+
     # Runs affichés dont au moins un modèle principal a été partiellement complété
     # (échéances comblées par un run antérieur) ou reste introuvable dans la
     # fenêtre n-3. backfilled / manquants : {run_date -> ...}. `sources[model]`
     # est la liste des run_date utilisés pour CE modèle, du plus récent au plus
     # ancien (plusieurs si un run partiel a été complété par un run antérieur).
-    runs_affiches = set(long["run_dt"].unique())
+    runs_affiches = set(long["run_dt"].unique()) | set(ref_long["run_dt"].unique())
     label_par_dt = {r["run_date"]: r["label"] for _, r in runs.iterrows()}
     # first_seen_utc : garde symétrique avec _missing_by_run — on ne signale « manque »
     # que si le modèle avait déjà été collecté à cette date (évite les faux positifs
@@ -102,7 +120,7 @@ def page_convergence(runs, sig):
             if run_dt in manquants:
                 notes.append(f"manque {', '.join(manquants[run_dt])}")
             parts.append(f"{label_par_dt[run_dt]} ({' ; '.join(notes)})")
-        st.warning(
+        zone_avertissement.warning(
             "Certains runs affichés ont un modèle principal **absent** : son dernier run "
             "disponible est repris à sa place (jusqu'à n-3, soit ~1 jour) pour comparer des "
             "super-ensembles à nombre de modèles équivalent. Les modèles d'appoint (ex. GEM) "
@@ -110,20 +128,13 @@ def page_convergence(runs, sig):
             "(0Z/12Z). Ces runs sont notés en *italique* avec un astérisque (\\*).\n\n"
             + " · ".join(parts))
 
-    # ── 1. Révisions vs runs précédents ──
-    st.subheader("Révisions de la médiane vs runs précédents")
-    st.caption("Chaque barre = écart de la médiane de ce run vs un run antérieur, "
-               "pour une même date. Rouge = hausse, bleu = baisse.")
-    idx = st.selectbox("Run de référence", runs.index,
-                       format_func=lambda i: runs.loc[i, "label"], key="conv_run_sel")
-    ref_run = runs.loc[idx]
-    ref_med = long[long["run_dt"] == ref_run["run_date"]].set_index("target")["median"]
-    prev_runs = [rd for rd in sorted(long["run_dt"].unique(), reverse=True)
-                 if rd < ref_run["run_date"]][:5]
+    ref_med = ref_long[ref_long["run_dt"] == ref_run["run_date"]].set_index("target")["median"]
+    prev_runs = [rd for rd in sorted(ref_long["run_dt"].unique(), reverse=True)
+                 if rd < ref_run["run_date"]][:C.CONVERGENCE_N_PRECEDENTS]
     if not ref_med.empty and prev_runs:
         fig = go.Figure()
         for i, pr in enumerate(prev_runs):
-            prev_med = long[long["run_dt"] == pr].set_index("target")["median"]
+            prev_med = ref_long[ref_long["run_dt"] == pr].set_index("target")["median"]
             delta = (ref_med - prev_med).dropna()
             if delta.empty:
                 continue

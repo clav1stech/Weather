@@ -8,13 +8,17 @@ Invariant : stockage en UTC tz-naïf, conversion vers l'heure de Paris SEULEMENT
 les cycles réels (0/6/12/18Z) se retrouvent via utc_cycle()."""
 
 import os
+from typing import NamedTuple
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import streamlit as st
 
 import config as C
-from app.runtime import LOCAL_TZ
-from app.data.store import load_store_df, store_active, store_signature
+from app.runtime import LOCAL_TZ, VAR
+from app.data.store import partitions_locales, store_active, store_signature
 from core.ui.dates import date_fr
 
 
@@ -46,98 +50,139 @@ def db_signature():
     return None if sigs[0] is None else tuple(sigs)
 
 
+class _Base(NamedTuple):
+    """Une même source, vue sous trois angles : ses fichiers (runs archivés lus à
+    la demande), l'index de TOUS ses runs et les lignes des runs récents."""
+    chemins: list
+    index: pd.DataFrame
+    fenetre: pd.DataFrame
+
+
+# Catégories FIXES : deux runs lus séparément se concatènent sans perdre le dtype.
+_MODELE = pd.CategoricalDtype(sorted(C.MODEL_LABELS))
+_COLS_INDEX = ["run_date", "model", "n_members", "first_vt", "last_vt",
+               "last_vt_fut", "has_z500"]
+
+
+def _sources():
+    """Listes de fichiers parquet par priorité : magasin externe, puis git."""
+    if store_active():
+        try:
+            yield partitions_locales()
+        except Exception:  # noqa: BLE001 — magasin injoignable, repli sur git
+            pass
+    yield [p for p in (C.DB_ARCHIVE_PATH, C.DB_PATH) if os.path.exists(p)]
+
+
 @st.cache_resource(show_spinner=False, max_entries=1)
-def load_db(sig):
-    """Base complète. run_date / valid_time convertis UTC → heure de Paris (naïf).
+def _base(sig):
+    """Base partagée du dashboard : index complet + fenêtre des runs récents.
 
     `sig` (db_signature) est un paramètre HASHÉ, jamais préfixé d'un underscore :
-    c'est lui — et lui seul — qui fait entrer une nouvelle collecte dans le
-    dashboard. Masqué du hachage, il figerait la base pour toute la vie du
-    process, le `st.cache_data.clear()` du bouton « Rafraîchir » ne touchant pas
-    le cache RESSOURCE. `max_entries=1` en borne la contrepartie : la base pèse
-    plusieurs centaines de Mo, seule la signature courante est retenue.
+    masqué du hachage, il figerait la base pour toute la vie du process.
+    `cache_resource` et NON `cache_data`, qui désérialiserait une copie complète
+    par appelant ; personne ne mute l'objet partagé, tous filtrent d'abord.
 
-    Cachée en `cache_resource` et NON en `cache_data` : cette dernière sérialise
-    (pickle) la valeur retournée et en désérialise une COPIE COMPLÈTE à chaque
-    appel — soit, pour une base de plusieurs centaines de Mo, autant de copies
-    que de fonctions cachées qui l'appellent (runsets, presence…), au-delà du
-    quota mémoire de Streamlit Cloud (le process est alors tué sans trace dans
-    les logs applicatifs). `cache_resource` partage UNE instance : le dashboard
-    étant strictement en lecture seule sur la base (tous les appelants filtrent
-    immédiatement, et un filtrage booléen pandas renvoie une copie), aucun
-    appelant ne peut muter l'objet partagé.
+    Index, fenêtre et chemins viennent toujours de la MÊME source : un run listé
+    est ainsi forcément lisible. Source illisible ou vide → source suivante."""
+    if sig is not None:
+        for chemins in _sources():
+            try:
+                index = _indexer(chemins)
+                if index.empty:
+                    continue
+                depuis = (_run_utc_naive(index["run_date"].max())
+                          - pd.Timedelta(days=C.DB_WINDOW_DAYS))
+                return _Base(chemins, index, _lire(chemins, ("run_date", ">=", depuis)))
+            except Exception:  # noqa: BLE001 — parquet illisible, source suivante
+                if chemins and chemins[-1] == C.DB_PATH:
+                    raise
+    return _Base([], pd.DataFrame(columns=_COLS_INDEX), pd.DataFrame(columns=C.SCHEMA))
 
-    Si le parquet COLD de l'archivage hot/cold existe (rollover canicule activé
-    un jour — cf. config.DB_ARCHIVE_PATH), il est concaténé AVANT le hot : la
-    base vue du dashboard reste l'historique ENTIER, aucun run archivé ne
-    disparaît d'Explorer/Contrôle et les harnais de non-régression restent
-    identiques avant/après un rollover. Archive absente (cas actuel) →
-    comportement strictement inchangé. La lecture hot-seul des pages
-    interactives (gain mémoire, design §3) est un chantier ultérieur distinct.
 
-    Filtre aussi les modèles legacy qui auraient pu rester dans un parquet plus
-    ancien (ex. AIGEFS/ICON retirés de config.MODELS) — évite tout crash sur des
-    lignes orphelines sans couleur/config déclarée.
+def load_db(sig):
+    """Lignes des runs des C.DB_WINDOW_DAYS derniers jours (relatifs au dernier
+    run stocké, jamais à l'horloge), run_date / valid_time en heure de Paris.
+    Un run plus ancien se lit par `run_slice`, l'historique par `runs_index`."""
+    return _base(sig).fenetre
 
-    Magasin externe PRIMAIRE, parquet git BACKUP automatique : en mode magasin
-    (WEATHER_STORE), toute erreur (réseau, API injoignable) ou tout résultat
-    vide bascule silencieusement sur la lecture git ci-dessous — jamais de page
-    en erreur pour une panne du magasin, jamais de perte de service tant que le
-    pipeline continue de committer dans git en double écriture."""
-    if sig is None:
-        return pd.DataFrame(columns=C.SCHEMA)
-    if store_active():
-        # Magasin externe : la base = concat des partitions mensuelles (elles
-        # représentent l'historique ENTIER, pas de hot/archive séparés).
-        try:
-            df = load_store_df()
-        except Exception:  # noqa: BLE001 — magasin injoignable, repli sur git
-            df = pd.DataFrame()
-        if not df.empty:
-            return _finalize(df)
-    if not os.path.exists(C.DB_PATH):
-        return pd.DataFrame(columns=C.SCHEMA)
-    df = pd.read_parquet(C.DB_PATH)
-    if os.path.exists(C.DB_ARCHIVE_PATH):
-        archive = pd.read_parquet(C.DB_ARCHIVE_PATH)
-        df = pd.concat([archive, df], ignore_index=True)
-        # Recouvrement hot/archive impossible après un rollover sain, mais la
-        # lecture ne doit pas en dépendre : dédup défensive, hot prioritaire.
+
+def runs_index(sig):
+    """Une ligne par (run_date, modèle) sur TOUT l'historique, triée par run :
+    nb de membres, première/dernière échéance T850 valide, dernière échéance
+    postérieure au cycle, présence de Z500. NaT/0 = aucune valeur valide."""
+    return _base(sig).index
+
+
+def _indexer(chemins):
+    """Index des runs, agrégé groupe de lignes par groupe de lignes : la base
+    entière n'est jamais en mémoire. L'agrégat intermédiaire garde le membre,
+    un run pouvant chevaucher deux groupes.
+
+    shortcut: recalculé en entier à chaque collecte (~0,5 s par mois
+    d'historique), le cacher par partition si le chargement devient lent."""
+    cles = ["run_date", "model", "member"]
+    morceaux = []
+    for chemin in chemins:
+        fichier = pq.ParquetFile(chemin)
+        cols = [c for c in (*cles, "valid_time", VAR, "z500")
+                if c in fichier.schema_arrow.names]
+        for i in range(fichier.metadata.num_row_groups):
+            t = fichier.read_row_group(i, columns=cols, use_threads=False)
+            vt, rien = t["valid_time"], pa.scalar(None, t["valid_time"].type)
+            valide = pc.invert(pc.is_null(t[VAR], nan_is_null=True))
+            futur = pc.and_(valide, pc.greater_equal(vt, t["run_date"]))
+            z500 = (pc.invert(pc.is_null(t["z500"], nan_is_null=True))
+                    if "z500" in cols else pa.array([False] * len(t)))
+            morceaux.append(
+                pa.table({**{c: t[c] for c in cles},
+                          "vt": pc.if_else(valide, vt, rien),
+                          "vt_fut": pc.if_else(futur, vt, rien), "z500": z500})
+                .group_by(cles, use_threads=False)
+                .aggregate([("vt", "min"), ("vt", "max"),
+                            ("vt_fut", "max"), ("z500", "max")]).to_pandas())
+    if not morceaux:
+        return pd.DataFrame(columns=_COLS_INDEX)
+    df = pd.concat(morceaux, ignore_index=True)
+    df = df[df["model"].isin(C.MODEL_LABELS)]
+    df["member"] = df["member"].where(df["vt_max"].notna())
+    index = df.groupby(["run_date", "model"], as_index=False).agg(
+        n_members=("member", "nunique"), first_vt=("vt_min", "min"),
+        last_vt=("vt_max", "max"), last_vt_fut=("vt_fut_max", "max"),
+        has_z500=("z500_max", "max"))
+    index["model"] = index["model"].astype(_MODELE)
+    return _to_paris(index, ("run_date", "first_vt", "last_vt", "last_vt_fut"))
+
+
+def _lire(chemins, *filtres):
+    """Lignes des fichiers sous `filtres` (forme pyarrow), poussés DANS la lecture
+    parquet, modèles legacy orphelins (sans config) écartés, dtypes compactés."""
+    filtres = [*filtres, ("model", "in", C.MODEL_LABELS)]
+    # Un seul thread : chaque thread Arrow retient ses tampons après lecture, et la
+    # mémoire du process gonfle alors à chaque « Rafraîchir ».
+    tables = [pq.read_table(p, filters=filtres, read_dictionary=["model"],
+                            use_threads=False, pre_buffer=False)
+              for p in chemins]
+    df = (pa.concat_tables([t for t in tables if t.num_rows] or tables[:1],
+                           promote_options="permissive")
+          .to_pandas(split_blocks=True, self_destruct=True))
+    if C.DB_ARCHIVE_PATH in chemins:
+        # Recouvrement archive/hot possible après un rollover interrompu : hot prioritaire.
         df = df.drop_duplicates(subset=["run_date", "model", "member", "valid_time"],
                                 keep="last")
-    return _finalize(df)
+    # Conversions sans perte ; les variables restent en float64, au bit près.
+    df["member"] = df["member"].astype("int16")
+    # set_categories, pas astype : deux catégories non ordonnées sont « égales » pour
+    # pandas, astype laisserait l'ordre du fichier (qui pilote les groupby).
+    df["model"] = df["model"].cat.set_categories(_MODELE.categories)
+    return _to_paris(df, ("run_date", "valid_time"))
 
 
-def _finalize(df):
-    """Traitement aval commun aux deux sources (parquet git OU partitions du
-    magasin) : filtre les modèles legacy orphelins (sans config/couleur
-    déclarée), compacte les dtypes puis convertit run_date/valid_time UTC →
-    heure de Paris (naïf). Isolé pour garantir un DataFrame IDENTIQUE quelle que
-    soit la provenance — c'est ce qui rend la bascule non régressive."""
-    df = df[df["model"].isin(C.MODEL_LABELS)].reset_index(drop=True)
-    df = _compact_dtypes(df)
-    for col in ("run_date", "valid_time"):
+def _to_paris(df, cols):
+    for col in cols:
         s = pd.to_datetime(df[col])
-        df[col] = (s.dt.tz_localize("UTC").dt.tz_convert(LOCAL_TZ).dt.tz_localize(None))
+        df[col] = s.dt.tz_localize("UTC").dt.tz_convert(LOCAL_TZ).dt.tz_localize(None)
     return df
-
-
-def _compact_dtypes(df):
-    """Dtypes minimaux à information CONSTANTE — la base tient entièrement en
-    mémoire et croît d'environ 5 M de lignes par mois, ce qui la rend seule
-    responsable de l'essentiel de l'empreinte du dashboard.
-
-    Conversions STRICTEMENT sans perte, pour que les valeurs restent au bit près
-    celles du parquet : `member` est un indice d'ensemble à deux chiffres, et
-    `model` ne prend que les quelques labels de config.MODELS, d'où la catégorie
-    (le stockage d'une chaîne par ligne y coûte à lui seul près d'un quart de la
-    table). Les colonnes de variables restent en float64 : le float32 les
-    couvrirait largement en précision physique (~1e-6 °C), mais introduirait un
-    écart numérique que les harnais de non-régression compareraient à jamais à
-    des références divergentes, pour moins de 6 % d'empreinte gagnée.
-    Colonne absente (variable ajoutée après coup, cf. z500) → ignorée."""
-    casts = {"member": "int16", "model": "category"}
-    return df.astype({c: t for c, t in casts.items() if c in df.columns})
 
 
 def utc_cycle(local_run_date):
@@ -167,7 +212,7 @@ def run_label_text(local_run_date):
 @st.cache_data(show_spinner=False)
 def list_runs(sig):
     """Runs disponibles (run_date distinctes), du plus récent au plus ancien."""
-    df = load_db(sig)
+    df = runs_index(sig)
     if df.empty:
         return pd.DataFrame(columns=["run_date", "label"])
     runs = pd.DataFrame({"run_date": sorted(df["run_date"].unique(), reverse=True)})
@@ -175,6 +220,18 @@ def list_runs(sig):
     return runs.reset_index(drop=True)
 
 
-def run_slice(sig, run_date):
+@st.cache_resource(show_spinner=False, max_entries=12)
+def _run_archive(sig, run_date):
+    """Un run antérieur à la fenêtre, lu seul dans la source de la base."""
+    return _lire(_base(sig).chemins, ("run_date", "==", _run_utc_naive(run_date)))
+
+
+def run_slice(sig, run_date, model=None):
+    """Lignes d'un run (d'un seul modèle si `model`), quel que soit son âge."""
     df = load_db(sig)
-    return df[df["run_date"] == run_date]
+    if df.empty:
+        return df
+    if run_date < df["run_date"].min():
+        df = _run_archive(sig, run_date)
+    masque = df["run_date"] == run_date
+    return df[masque if model is None else masque & (df["model"] == model)]

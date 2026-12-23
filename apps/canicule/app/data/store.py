@@ -120,19 +120,26 @@ def _cache_path(asset):
     return os.path.join(C.STORE_CACHE_DIR, f"{safe}__{asset.name}")
 
 
-def load_store_df(store=None, prefix=None) -> pd.DataFrame:
-    """Concatène toutes les partitions du flux `prefix` (principal par défaut) en
-    un DataFrame brut (schéma parquet). Téléchargement mis en cache par etag.
-    Magasin vide → DataFrame vide. Aucune écriture ailleurs que dans le cache."""
+def partitions_locales(store=None, prefix=None):
+    """Chemins locaux des partitions du flux `prefix` (principal par défaut), mois
+    croissant, téléchargées au besoin (cache par etag)."""
     store = store or get_store()
     os.makedirs(C.STORE_CACHE_DIR, exist_ok=True)
-    frames = []
+    chemins = []
     for a in _partition_assets(store, prefix or C.STORE_PREFIX):
         local = _cache_path(a)
         if not os.path.exists(local):
             store.download(a.name, local)
-        frames.append(pd.read_parquet(local))
-    return concat_partitions(frames)
+        chemins.append(local)
+    return chemins
+
+
+def load_store_df(store=None, prefix=None) -> pd.DataFrame:
+    """Concatène toutes les partitions d'un flux ANNEXE en un DataFrame brut
+    (schéma parquet) — jamais le flux principal, trop volumineux (cf. db.py).
+    Magasin vide → DataFrame vide. Aucune écriture ailleurs que dans le cache."""
+    return concat_partitions(
+        [pd.read_parquet(p) for p in partitions_locales(store, prefix)])
 
 
 # --------------------------------------------------------------------------- #

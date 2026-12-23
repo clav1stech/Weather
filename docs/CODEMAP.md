@@ -142,7 +142,7 @@ et `app/services/cooldown.py` sont de purs ré-exports de `core/`.
 |---|---|---|
 | `meteo_app.py` | entrée : page config, feuille de style, navigation haute, panneau de contexte, `APP_VERSION` | `main` |
 | `app/runtime.py` | contexte : local/cloud, fuseaux, variable principale | `IS_LOCAL`, `LOCAL_TZ`, `VAR`, `user_tz` |
-| `app/data/db.py` | lecture parquet, conversion TZ, liste des runs | `load_db`, `list_runs`, `run_slice`, `utc_cycle`, `run_label_text` |
+| `app/data/db.py` | lecture parquet bornée : `load_db` = runs des `DB_WINDOW_DAYS` derniers jours, `runs_index` = une ligne par run×modèle sur TOUT l'historique, `run_slice` = un run de n'importe quel âge (lu à la demande hors fenêtre) ; conversion TZ | `load_db`, `runs_index`, `list_runs`, `run_slice`, `utc_cycle`, `run_label_text` |
 | `app/data/runsets.py` | POLITIQUES de sélection de runs (3, volontairement distinctes) + backfill convergence | `latest_complete_run_sub`, `latest_run_sub`, `previous_runs_sub`, `completed_pooled_sub`, `trend_daily_medians`, `main_labels_expected_at`, `latest_refresh_status` |
 | `app/data/presence.py` | diagnostic présence OM & legacy (lecture seule) | `openmeteo_presence`, `legacy_presence`, `_missing_by_run`, `legacy_signature` |
 | `app/data/legacy_import.py` | import ciblé xlsx → parquet (seule ÉCRITURE, ultra-encadrée) | `legacy_import_candidates`, `import_legacy_run` |
@@ -209,7 +209,7 @@ Règles :
 
 1. `db_signature()` (mtime du parquet) sert de clé de cache : tout
    `@st.cache_data` prend `_sig` en 1er argument → un nouveau run invalide tout.
-2. `load_db(sig)` charge la base plate et convertit UTC → heure de Paris
+2. `load_db(sig)` charge les runs récents de la base plate (index complet : `runs_index`) et convertit UTC → heure de Paris
    (tz-naïf). Tout le dashboard travaille en heure de Paris ; `utc_cycle()`
    restitue le vrai cycle synoptique quand il faut raisonner en 0/6/12/18Z.
 3. Une page choisit un POOL de runs via `app/data/runsets.py` (3 politiques,
@@ -276,7 +276,8 @@ python tools/ui_snapshot.py check neige
 python tools/mesure_rss_dashboards.py neige    # RSS du process : 2 sessions, sélecteurs, Rafraîchir
 ```
 
-`mesure_rss_dashboards.py` lit le MAGASIN dans les conditions d'en ligne
+`mesure_rss_dashboards.py` parcourt les premières options de chaque sélecteur et la
+dernière (le run le plus ancien). Il lit le MAGASIN dans les conditions d'en ligne
 (`--git` pour les parquets gelés) et donne durée, mémoire de fin et pic par
 étape. La cible Streamlit Cloud (pic < 800 Mio) se juge sous Linux ;
 Windows/macOS donnent un ordre de grandeur. Depuis Windows : conteneur

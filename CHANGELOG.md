@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.2.0-rc.11] - 2026-12-23
+Dashboard canicule : lecture bornée de la base, pic mémoire sous 800 Mio.
+
+- Seuls les runs des 10 jours précédant le dernier run stocké restent en mémoire
+  (`DB_WINDOW_DAYS`) ; un run plus ancien est lu quand il est sélectionné.
+- Index de tous les runs sur l'historique entier (`runs_index`) : présence,
+  menus et sélection des runs restent complets.
+- Convergence : 17 derniers jours, plus le run de référence choisi ;
+  l'avertissement « modèle absent » se limite à ces runs.
+- Pic mesuré à 698 Mio sous Linux avec 1 Go, deux sessions et Rafraîchir compris.
+- `mesure_rss_dashboards.py` parcourt aussi la dernière option de chaque sélecteur.
+
 ## [3.2.0-rc.10] - 2026-12-23
 Vue d'ensemble neige : le cumul de 00:00 compte pour la veille.
 

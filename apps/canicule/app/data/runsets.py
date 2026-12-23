@@ -18,7 +18,7 @@ import streamlit as st
 
 import config as C
 from app.runtime import VAR, user_tz
-from app.data.db import load_db, list_runs, run_slice, utc_cycle
+from app.data.db import list_runs, load_db, run_slice, runs_index, utc_cycle
 from app.data.store import store_active
 from app.stats.ensemble import super_ensemble, daily_aggregate
 
@@ -55,30 +55,23 @@ def latest_complete_run_sub(sig, as_of=None):
       - sub     : lignes poolées (mêmes colonnes que la base) ;
       - sources : {label → run_date retenu} ;
       - partial : modèles principaux sans aucun run à horizon plein récent."""
-    df = load_db(sig)
+    idx = runs_index(sig)
+    idx = idx[idx["last_vt"].notna()]
     if as_of is not None:
-        df = df[df["run_date"] <= pd.Timestamp(as_of)]
-    if df.empty:
-        return df, {}, []
+        idx = idx[idx["run_date"] <= pd.Timestamp(as_of)]
     frames, sources, partial = [], {}, []
     for model in C.MODELS:
         label = model["label"]
-        mdf = df[df["model"] == label]
-        if mdf.empty:
-            continue
         horizon = model.get("horizon_h")
         chosen, fallback = None, None
-        for rd in sorted(mdf["run_date"].unique(), reverse=True):
-            valid = mdf[(mdf["run_date"] == rd)].dropna(subset=[VAR])
-            if valid.empty:
-                continue
+        portees = idx.loc[idx["model"] == label, ["run_date", "last_vt"]]
+        for rd, last_vt in portees.iloc[::-1].itertuples(index=False):
             if fallback is None:
                 fallback = rd  # dernier run non vide, quel que soit son horizon
             if horizon is None:
                 chosen = rd   # complétude non jugeable → plus récent non vide
                 break
-            reach_h = (valid["valid_time"].max() - pd.Timestamp(rd)) / pd.Timedelta(hours=1)
-            if reach_h >= horizon - FULL_HORIZON_TOLERANCE_H:
+            if (last_vt - rd) / pd.Timedelta(hours=1) >= horizon - FULL_HORIZON_TOLERANCE_H:
                 chosen = rd
                 break
         if chosen is None:
@@ -87,10 +80,10 @@ def latest_complete_run_sub(sig, as_of=None):
                 partial.append(label)  # aucun run à horizon plein → repli signalé
         if chosen is None:
             continue
-        frames.append(mdf[mdf["run_date"] == chosen])
+        frames.append(run_slice(sig, chosen, label))
         sources[label] = chosen
     if not frames:
-        return df.iloc[0:0], sources, partial
+        return load_db(sig).iloc[0:0], sources, partial
     return pd.concat(frames, ignore_index=True), sources, partial
 
 
@@ -101,20 +94,16 @@ def latest_run_sub(sig):
     (latest_complete_run_sub), AUCUNE exigence d'horizon plein : on montre
     l'information la plus fraîche disponible, même partielle. Chaque modèle
     garde son propre run_date/cycle. Retourne (sub, sources)."""
-    df = load_db(sig)
-    if df.empty:
-        return df, {}
+    idx = runs_index(sig)
     frames, sources = [], {}
     for label in C.MODEL_LABELS:
-        mdf = df[df["model"] == label]
-        valid = mdf.dropna(subset=[VAR])
-        if valid.empty:
+        rd = idx.loc[(idx["model"] == label) & idx["last_vt"].notna(), "run_date"].max()
+        if pd.isna(rd):
             continue
-        rd = valid["run_date"].max()
-        frames.append(mdf[mdf["run_date"] == rd])
+        frames.append(run_slice(sig, rd, label))
         sources[label] = rd
     if not frames:
-        return df.iloc[0:0], sources
+        return load_db(sig).iloc[0:0], sources
     return pd.concat(frames, ignore_index=True), sources
 
 
@@ -130,21 +119,17 @@ def latest_z500_sub(sig, as_of=None):
     latest_complete_run_sub (rejeu « Vu depuis »). z500 absent partout (base
     pas encore alimentée à cette date, runs legacy) → pool vide, dégradation
     silencieuse en aval (var_median renvoie None)."""
-    df = load_db(sig)
+    idx = runs_index(sig)
     if as_of is not None:
-        df = df[df["run_date"] <= pd.Timestamp(as_of)]
-    if df.empty or "z500" not in df.columns:
-        return df.iloc[0:0]
+        idx = idx[idx["run_date"] <= pd.Timestamp(as_of)]
     frames = []
     for label in C.MODEL_LABELS:
-        mdf = df[df["model"] == label]
-        valid = mdf.dropna(subset=["z500"])
-        if valid.empty:
-            continue
-        rd = valid["run_date"].max()
-        frames.append(mdf[mdf["run_date"] == rd])
+        rd = idx.loc[(idx["model"] == label) & (idx["has_z500"] == True),  # noqa: E712
+                     "run_date"].max()
+        if not pd.isna(rd):
+            frames.append(run_slice(sig, rd, label))
     if not frames:
-        return df.iloc[0:0]
+        return load_db(sig).iloc[0:0]
     return pd.concat(frames, ignore_index=True)
 
 
@@ -196,6 +181,13 @@ def latest_refresh_status(runs, sig):
     return refreshed_at, not missing, missing
 
 
+def _runs_anterieurs(sig, model, run_date):
+    """run_date non vides de `model` STRICTEMENT antérieurs à `run_date`, triés."""
+    idx = runs_index(sig)
+    return idx.loc[(idx["model"] == model) & (idx["run_date"] < run_date)
+                   & idx["last_vt"].notna(), "run_date"]
+
+
 def previous_runs_sub(sig, sub):
     """Pool « run précédent » : pour chaque couple (modèle, run) présent dans
     `sub`, les lignes du dernier run STRICTEMENT antérieur de CE modèle — chaque
@@ -203,14 +195,11 @@ def previous_runs_sub(sig, sub):
     partagé (un 6Z peut ainsi être comparé au 0Z pour ECMWF et au 6Z−6h pour
     GEFS). Sert de référence aux colonnes Δ des tableaux d'export. None si
     aucun modèle n'a d'antécédent."""
-    df = load_db(sig)
     frames = []
     for (model, rd), _ in sub.groupby(["model", "run_date"]):
-        prior = df[(df["model"] == model) & (df["run_date"] < rd)].dropna(subset=[VAR])
-        if prior.empty:
-            continue
-        prev_rd = prior["run_date"].max()
-        frames.append(df[(df["model"] == model) & (df["run_date"] == prev_rd)])
+        prev_rd = _runs_anterieurs(sig, model, rd).max()
+        if not pd.isna(prev_rd):
+            frames.append(run_slice(sig, prev_rd, model))
     if not frames:
         return None
     return pd.concat(frames, ignore_index=True)
@@ -225,16 +214,14 @@ def n_days_before_sub(sig, sub, days):
     previous_runs_sub (cycle précédent immédiat, quel qu'il soit), on vise ici
     une cible calendaire, avec repli sur le cycle disponible le plus proche si
     l'exact J-`days` n'existe pas. None si aucun modèle n'a d'antécédent."""
-    df = load_db(sig)
     frames = []
     for (model, rd), _ in sub.groupby(["model", "run_date"]):
-        mdf = df[(df["model"] == model) & (df["run_date"] < rd)].dropna(subset=[VAR])
-        if mdf.empty:
+        dates = _runs_anterieurs(sig, model, rd)
+        if dates.empty:
             continue
         target = pd.Timestamp(rd) - pd.Timedelta(days=days)
-        dates = mdf["run_date"].unique()
         closest = min(dates, key=lambda d: abs(pd.Timestamp(d) - target))
-        frames.append(df[(df["model"] == model) & (df["run_date"] == closest)])
+        frames.append(run_slice(sig, closest, model))
     if not frames:
         return None
     return pd.concat(frames, ignore_index=True)
@@ -266,8 +253,7 @@ BACKFILL_HORIZON_TOLERANCE_H = 40
 MODEL_HORIZON_H = {m["label"]: m.get("horizon_h") for m in C.MODELS}
 
 
-def completed_pooled_sub(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK,
-                         run_slicer=run_slice):
+def completed_pooled_sub(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK):
     """Lignes du run `pos` (index dans `runs`, trié du plus récent au plus
     ancien), en complétant, échéance par échéance, les NaN des modèles PRINCIPAUX
     avec les runs antérieurs (pos+1 → pos+max_lookback) — priorité au plus frais.
@@ -275,14 +261,7 @@ def completed_pooled_sub(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK,
     Retourne (sub_complet, sources) où `sources` mappe chaque modèle principal à
     la liste des run_date effectivement utilisés (le run courant en premier s'il
     a contribué, puis les runs antérieurs ayant comblé des échéances manquantes ;
-    liste vide si le modèle est introuvable dans toute la fenêtre).
-
-    `run_slicer(sig, run_date)` : fournisseur des lignes d'un run — par défaut
-    run_slice (scan O(N) de la base). Quand cette fonction est appelée en boucle
-    sur tous les runs (Convergence), l'appelant peut injecter un index local
-    {run_date → lignes} construit une seule fois, supprimant le rescan redondant
-    (même sortie, cf. convergence_long). Défaut inchangé → harnais/autres appelants
-    non affectés."""
+    liste vide si le modèle est introuvable dans toute la fenêtre)."""
     n = len(runs)
     run_start = runs.iloc[pos]["run_date"]  # cycle (heure locale) du run analysé
     frames, sources = [], {}
@@ -291,8 +270,7 @@ def completed_pooled_sub(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK,
         horizon = MODEL_HORIZON_H.get(model)
         for j in range(pos, min(pos + max_lookback + 1, n)):
             cand_run_date = runs.iloc[j]["run_date"]
-            cand = run_slicer(sig, cand_run_date)
-            cand = cand[cand["model"] == model]
+            cand = run_slice(sig, cand_run_date, model)
             if cand.empty:
                 continue
             cand_valid = cand.dropna(subset=[VAR])
@@ -325,7 +303,7 @@ def completed_pooled_sub(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK,
         sources[model] = used
     # Modèles d'appoint (non principaux) : jamais backfillés, uniquement si présents
     # au run courant (mêmes échéances à venir, pour rester cohérent avec ci-dessus).
-    current = run_slicer(sig, run_start)
+    current = run_slice(sig, run_start)
     extra = current[(~current["model"].isin(C.MAIN_LABELS))
                     & (current["valid_time"] >= run_start)]
     if not extra.empty:
@@ -335,11 +313,10 @@ def completed_pooled_sub(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK,
     return pd.concat(frames, ignore_index=True), sources
 
 
-def completed_super_ensemble_daily(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK,
-                                   run_slicer=run_slice):
+def completed_super_ensemble_daily(runs, pos, sig, max_lookback=BACKFILL_MAX_LOOKBACK):
     """Super-ensemble journalier du run `pos`, modèles principaux complétés
     échéance par échéance. Retourne (df_daily, sources) — voir completed_pooled_sub."""
-    sub_complet, sources = completed_pooled_sub(runs, pos, sig, max_lookback, run_slicer)
+    sub_complet, sources = completed_pooled_sub(runs, pos, sig, max_lookback)
     if sub_complet is None:
         return None, sources
     return daily_aggregate(super_ensemble(sub_complet)), sources
@@ -359,37 +336,39 @@ def _convergence_runs(runs):
 
 
 @st.cache_data(show_spinner=False)
-def convergence_long(sig):
+def convergence_long(sig, ref=None):
     """Cœur lourd de la page Convergence, calculé UNE fois par donnée (clé `sig`,
-    invalidée comme load_db). Retourne (long, backfill_src) :
+    invalidée comme la base). Retourne (long, backfill_src) :
       • long : format long (run_dt / lead / target / median / p10 / p90) — médiane
         et P10/P90 JOURNALIÈRES de chaque run affiché, super-ensemble COMPLÉTÉ
         (backfill échéance par échéance des modèles principaux) et limité aux
         journées À VENIR de chaque run (target ≥ jour du cycle) ;
       • backfill_src : {run_date → sources} (cf. completed_pooled_sub).
 
-    Optimisation clé face à la croissance de l'historique : un index LOCAL des
-    lignes par run_date, construit une seule fois par un unique groupby puis
-    libéré à la sortie (n'est PAS mis en cache — pas de seconde copie persistante
-    de la base en mémoire), remplace le rescan O(N) que run_slice referait à
-    chaque run × chaque fenêtre de backfill. Sortie strictement identique à la
-    boucle historique (mêmes lignes, même ordre) : seul le chemin d'accès change."""
+    Runs couverts : ceux des C.CONVERGENCE_WINDOW_DAYS derniers jours, seuls à
+    porter encore des dates à venir. Avec `ref` (run_date, quel que soit son âge) :
+    ce run et les C.CONVERGENCE_N_PRECEDENTS runs exploitables qui le précèdent."""
+    vide = pd.DataFrame(columns=["run_dt", "lead", "target", "median", "p10", "p90"])
     runs_full = list_runs(sig).reset_index(drop=True)
     runs = _convergence_runs(runs_full)
     if len(runs) < 2:
-        return pd.DataFrame(columns=["run_dt", "lead", "target",
-                                     "median", "p10", "p90"]), {}
+        return vide, {}
+    if ref is None:
+        depuis = (pd.Timestamp(runs.iloc[0]["run_date"]).normalize()
+                  - pd.Timedelta(days=C.CONVERGENCE_WINDOW_DAYS))
+        runs = runs[runs["run_date"] >= depuis]
+    else:
+        runs = runs[runs["run_date"] <= ref]
     full_pos = {rd: i for i, rd in enumerate(runs_full["run_date"])}
-    df = load_db(sig)
-    slices = {rd: g for rd, g in df.groupby("run_date", sort=False)}
-    _empty = df.iloc[0:0]
-    slicer = lambda _s, rd: slices.get(rd, _empty)
     records = []
     backfill_src = {}
+    exploitables = set()
     for pos in range(len(runs)):
+        if ref is not None and len(exploitables - {ref}) == C.CONVERGENCE_N_PRECEDENTS:
+            break
         r = runs.iloc[pos]
         syn, sources = completed_super_ensemble_daily(
-            runs_full, full_pos[r["run_date"]], sig, run_slicer=slicer)
+            runs_full, full_pos[r["run_date"]], sig)
         backfill_src[r["run_date"]] = sources
         if syn is None or syn.empty:
             continue
@@ -399,13 +378,14 @@ def convergence_long(sig):
             if target < run_dt.normalize():
                 continue
             lead = (pd.Timestamp(row["valid_time"]) - run_dt).total_seconds() / 86400
+            if pd.notna(row.get("Médiane")):
+                exploitables.add(r["run_date"])
             records.append({"run_dt": r["run_date"], "lead": lead, "target": target,
                             "median": row.get("Médiane"), "p10": row.get("P10"),
                             "p90": row.get("P90")})
-    long = pd.DataFrame(records)
-    if not long.empty:
-        long = long.dropna(subset=["median"])
-    return long, backfill_src
+    if not records:
+        return vide, backfill_src
+    return pd.DataFrame(records).dropna(subset=["median"]), backfill_src
 
 
 @st.cache_data(show_spinner=False)

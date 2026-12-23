@@ -45,14 +45,14 @@ def _fmt_run(r):
     return f"{pd.Timestamp(r):%d/%m %Hh}"
 
 
-def serie_revisions(agg, site, evenement, jour):
-    """Série des éditions pour (site, événement, jour civil `jour`), fonction
-    pure. `agg` = agregat_membres_jour (heure de Paris naïve). DataFrame
-    COLONNES_REV ; vide si aucune édition n'atteint le jour (ou événement non
-    défini au site, motif dans `attrs["motif"]`)."""
-    vide = pd.DataFrame(columns=COLONNES_REV)
+def series_revisions(agg, site, evenements, jour):
+    """{événement: série des éditions} pour (site, jour civil `jour`), fonction
+    pure : les votes d'une édition couvrent tous les événements, un seul passage
+    suffit. `agg` = agregat_membres_jour (heure de Paris naïve). Série =
+    DataFrame COLONNES_REV ; vide si aucune édition n'atteint le jour (ou
+    événement non défini au site, motif dans `attrs["motif"]`)."""
     if agg is None or agg.empty:
-        return vide
+        return {e: pd.DataFrame(columns=COLONNES_REV) for e in evenements}
     jour = pd.Timestamp(jour).normalize()
     # Runs de TOUTE la fenêtre : le dernier run ≤ T d'un modèle compte même
     # s'il n'atteint pas le jour (le bulletin d'alors l'affichait absent).
@@ -62,38 +62,56 @@ def serie_revisions(agg, site, evenement, jour):
     cles_jour = pd.MultiIndex.from_arrays(
         [du_jour["model"].astype(str), du_jour["run_date"]])
     debut, fin, attendues = bornes_jour(jour)
-    cle = {"bloc": "ensemble", "site": site, "evenement": evenement,
-           "support": "jour_civil", "debut": debut, "fin": fin}
-
-    points = []
+    points = {e: [] for e in evenements}
+    motifs = {}
     for t in sorted(runs["run_date"].unique()):
         edition = runs[runs["run_date"] <= t].groupby("model")["run_date"].max()
         sel = du_jour[cles_jour.isin(list(edition.items()))]
-        v = votes_ensemble(sel)[(site, evenement)]
-        if isinstance(v, str):
-            vide.attrs["motif"] = v
-            return vide
+        votes = votes_ensemble(sel)
         s = sel[sel["site"] == site]
         totaux = s.groupby("model", observed=True)["member"].nunique().to_dict()
-        ligne = _ligne(cle, v, totaux, attendues, [], None, None,
-                       "aucun run de l'édition n'atteint ce jour")
         avance = max(0, (jour - pd.Timestamp(t).normalize()).days)
-        pm = ligne["par_modele"]
-        compo = tuple(sorted(m for m, x in pm.items() if x["classables"]))
-        points.append({
-            "edition": pd.Timestamp(t),
-            "proba": logic.proba_ponderee(pm, avance),
-            "disponibilite": ligne["disponibilite"], "motif": ligne["motif"],
-            "heures_couvertes": ligne["heures_couvertes"], "composition": compo,
-            "sources": " · ".join(f"{m} {_fmt_run(r)}" for m, r in edition.items()),
-            "detail": " · ".join(f"{m} {x['oui']}/{x['classables']}"
-                                 for m, x in pm.items() if x["classables"]),
-            "methode": METHODE_REVISIONS})
+        sources = " · ".join(f"{m} {_fmt_run(r)}" for m, r in edition.items())
+        for evenement in evenements:
+            v = votes[(site, evenement)]
+            if isinstance(v, str):
+                motifs[evenement] = v
+                continue
+            cle = {"bloc": "ensemble", "site": site, "evenement": evenement,
+                   "support": "jour_civil", "debut": debut, "fin": fin}
+            ligne = _ligne(cle, v, totaux, attendues, [], None, None,
+                           "aucun run de l'édition n'atteint ce jour")
+            pm = ligne["par_modele"]
+            compo = tuple(sorted(m for m, x in pm.items() if x["classables"]))
+            points[evenement].append({
+                "edition": pd.Timestamp(t),
+                "proba": logic.proba_ponderee(pm, avance),
+                "disponibilite": ligne["disponibilite"], "motif": ligne["motif"],
+                "heures_couvertes": ligne["heures_couvertes"],
+                "composition": compo, "sources": sources,
+                "detail": " · ".join(f"{m} {x['oui']}/{x['classables']}"
+                                     for m, x in pm.items() if x["classables"]),
+                "methode": METHODE_REVISIONS})
 
+    out = {}
+    for evenement in evenements:
+        out[evenement] = _serie(points[evenement])
+        if evenement in motifs:
+            out[evenement].attrs["motif"] = motifs[evenement]
+    return out
+
+
+def serie_revisions(agg, site, evenement, jour):
+    """Série d'un seul événement (cf. series_revisions)."""
+    return series_revisions(agg, site, (evenement,), jour)[evenement]
+
+
+def _serie(points):
+    """Points d'un événement → DataFrame COLONNES_REV avec écarts."""
     # Éditions de tête hors portée retirées ; trous internes conservés.
     premier = next((i for i, p in enumerate(points) if p["proba"] is not None), None)
     if premier is None:
-        return vide
+        return pd.DataFrame(columns=COLONNES_REV)
     points = points[premier:]
     # Écart seulement entre éditions CONSÉCUTIVES valides (un trou coupe la
     # comparaison) ; composition comparée au dernier point valide.
@@ -111,7 +129,8 @@ def serie_revisions(agg, site, evenement, jour):
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
-def revisions(sig, site, evenement, jour):
-    """Série cachée par (signature des membres, site, événement, jour) : un
-    changement de date ne relit rien, il filtre l'agrégat partagé."""
-    return serie_revisions(agregat_membres(sig), site, evenement, jour)
+def revisions(sig, site, evenements, jour):
+    """Séries cachées par (signature des membres, site, événements, jour) : un
+    changement de date ne relit rien, il filtre l'agrégat partagé. 32 entrées =
+    2 lieux × 15 jours."""
+    return series_revisions(agregat_membres(sig), site, evenements, jour)

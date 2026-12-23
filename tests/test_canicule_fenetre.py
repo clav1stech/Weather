@@ -3,8 +3,10 @@
 mémoire, l'index et la présence couvrent TOUT l'historique, un run ancien se lit
 à la demande. Base synthétique dans un dossier temporaire, jamais `data/`."""
 
+import gc
 import os
 import sys
+import weakref
 
 import numpy as np
 import pandas as pd
@@ -129,3 +131,11 @@ def test_ordre_des_modeles_stable_quel_que_soit_celui_du_fichier(base):
     df.to_parquet(C.DB_PATH, index=False)
     sig = db.db_signature()
     assert list(db.load_db(sig)["model"].cat.categories) == sorted(C.MODEL_LABELS)
+
+
+def test_ancienne_base_liberee_des_la_signature_nouvelle(base):
+    ancienne = weakref.ref(db.load_db(db.db_signature()))
+    os.utime(C.DB_PATH, (0, 0))
+    db.db_signature()  # libère AVANT tout chargement de la nouvelle base
+    gc.collect()
+    assert ancienne() is None

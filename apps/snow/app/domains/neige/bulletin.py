@@ -128,7 +128,7 @@ def _avance(jour, j0):
 
 def _libelle_site(code):
     s = SC.SITE_BY_CODE[code]
-    return f"{s['nom']} · {s['alt']:,} m".replace(",", " ")
+    return f"{s.get('nom_court', s['nom'])} · {s['alt']:,} m".replace(",", " ")
 
 
 # --------------------------------------------------------------------------- #
@@ -272,7 +272,7 @@ def _section_revisions(sig, site, jour, evenements):
     changements de modèles visibles. Les précipitations (proches du
     complément de « sec ») restent repliées dans la légende."""
     principal = evenements[0][0]
-    series = {e: revisions(sig, site, e, jour) for e, *_ in evenements}
+    series = revisions(sig, site, tuple(e for e, *_ in evenements), jour)
     valides = {e: s.dropna(subset=["proba"]) for e, s in series.items()}
     ref = series[principal]
 
@@ -377,7 +377,7 @@ def _section_altitude(jour, heure):
 #  Page
 # --------------------------------------------------------------------------- #
 def page_bulletin(runs, sig):
-    tete, choix = st.columns([3, 2], vertical_alignment="bottom")
+    tete, choix = st.columns([1, 1], vertical_alignment="bottom")
     page_header("Megève", eyebrow="Haute-Savoie · Bulletin neige", into=tete)
     site = choix.segmented_control(
         "Lieu", SC.SITE_CODES, key="bulletin_site", default=SC.SITE_CODES[0],

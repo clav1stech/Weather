@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.2.0-rc.13] - 2026-12-24
+Recette hivernale : pic mémoire canicule à l'arrivée d'un run, révisions plus rapides et textes des cartes entiers.
+
+- Canicule : l'ancienne base est libérée et sa mémoire rendue au système avant de
+  charger la nouvelle. Pic à 761 Mio sous Linux avec 1 Go (823 auparavant).
+- Bulletin neige : les séries de révisions d'un lieu sont calculées en un seul
+  passage (village : 1,92 s à 0,55 s par date), valeurs identiques.
+- Sélecteur de lieu : libellé « Mont d'Arbois », une ligne par bouton.
+- Cartes KPI : la fenêtre et les motifs d'absence passent à la ligne au lieu
+  d'être coupés.
+
 ## [3.2.0-rc.12] - 2026-12-23
 Dashboard neige : 2 jours de membres en mémoire, pic sous 800 Mio.
 

@@ -85,12 +85,12 @@ def stylesheet(dark=None):
       .wx-kpi-delta {{font-size: 0.9rem; font-weight: 600; margin-left: 0.45rem; white-space: nowrap;}}
       .wx-kpi-sub {{
           font-size: 0.78rem; color: var(--wx-ink-soft); margin-top: 0.2rem;
-          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
+          overflow-wrap: anywhere;}}
       /* Seconde ligne de détail (horodatage, réserve) : même gabarit que la
          première, en plus discret, et teintable quand elle porte un signal. */
       .wx-kpi-note {{
           font-size: 0.75rem; color: var(--wx-ink-faint); margin-top: 0.15rem;
-          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}}
+          overflow-wrap: anywhere;}}
 
       /* --- Badge / pastille ----------------------------------------------- */
       .wx-badge {{

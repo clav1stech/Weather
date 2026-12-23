@@ -111,6 +111,35 @@ def test_empreinte_bornee():
     assert "max_entries=32" in open(R.__file__, encoding="utf-8").read()
 
 
+# Valeurs relevées avec le calcul événement par événement : (proba, delta_pp).
+_AVANT = {
+    "neigeux": ([0.0, None, 1.0, 1.0, 0.85], [None, None, None, 0.0, -15.0]),
+    "pluvieux": ([0.0, None, 0.0, 0.0, 0.0], [None, None, None, 0.0, 0.0]),
+    "mixte": ([0.0, None, 0.0, 0.0, 0.0], [None, None, None, 0.0, 0.0]),
+    "sec": ([1.0, None, 0.0, 0.0, 0.15], [None, None, None, 0.0, 15.0]),
+    "precip": ([0.0, None, 1.0, 1.0, 0.85], [None, None, None, 0.0, -15.0]),
+    "neige": ([0.0, None, 0.0, 0.0, 0.0], [None, None, None, 0.0, 0.0]),
+}
+
+
+def test_un_passage_memes_valeurs():
+    """Trou, composition changée et J0 partiel : valeurs inchangées."""
+    agg = _agg(_run("ECMWF", "2027-01-08 00:00"),
+               _run("ECMWF", "2027-01-10 00:00", precip=0.01),
+               _run("ECMWF", "2027-01-11 00:00", heures=6),
+               _run("AIFS", "2027-01-11 06:00", precip=0.05),
+               _run("ECMWF", "2027-01-11 12:00", precip=5.0),
+               _run("GEFS", "2027-01-12 12:00"))
+    village = R.series_revisions(
+        agg, "village", ("neigeux", "pluvieux", "mixte", "sec", "precip"), JOUR)
+    sommet = R.series_revisions(agg, "sommet", ("neige", "precip"), JOUR)
+    series = {**village, "neige": sommet["neige"]}
+    f = lambda col: [None if pd.isna(v) else round(float(v), 4) for v in col]
+    assert {e: (f(s["proba"]), f(s["delta_pp"])) for e, s in series.items()} == _AVANT
+    # Événement non collecté au site : vide et motivé, sans vider les autres.
+    assert sommet["precip"].empty and sommet["precip"].attrs["motif"]
+
+
 if __name__ == "__main__":
     for nom, f in list(globals().items()):
         if nom.startswith("test_"):

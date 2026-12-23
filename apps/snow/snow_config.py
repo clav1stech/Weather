@@ -30,7 +30,7 @@ import tempfile
 SITES = [
     {"code": "village", "nom": "Megève village",
      "lat": 45.85887380014435, "lon": 6.619374792266182, "alt": 1100},
-    {"code": "sommet", "nom": "Mont d'Arbois (sommet)",
+    {"code": "sommet", "nom": "Mont d'Arbois (sommet)", "nom_court": "Mont d'Arbois",
      "lat": 45.85847167028437, "lon": 6.662339797334486, "alt": 1830},
 ]
 

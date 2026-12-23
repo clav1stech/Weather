@@ -66,7 +66,7 @@ _SCRIPT = textwrap.dedent(f"""
     sys.path.insert(0, {os.path.join(_ROOT, "tests")!r})
     import pandas as pd
     from apps.snow.app.domains.neige import bulletin, contrat as K
-    from apps.snow.app.domains.neige.revisions import serie_revisions
+    from apps.snow.app.domains.neige.revisions import series_revisions
     from apps.snow.app.domains.neige.weather_type import VerticalProfileResult
     from test_snow_contrat import _hd, _membres
 
@@ -83,8 +83,8 @@ _SCRIPT = textwrap.dedent(f"""
             return K.contrat_evenements(None, None, None, None, now=heure)
         return K.contrat_evenements(agg, hd, None, None, now=heure)
     bulletin.contrat = faux_contrat
-    bulletin.revisions = lambda sig, site, e, jour: serie_revisions(
-        None if scen == "absent" else agg, site, e, jour)
+    bulletin.revisions = lambda sig, site, evts, jour: series_revisions(
+        None if scen == "absent" else agg, site, evts, jour)
     bulletin.load_hd = lambda sig: None
     bulletin.profil_maille_fine = lambda hd, sig, now: (
         VerticalProfileResult(pd.DataFrame(), False, "Flux HD indisponible."),

@@ -7,6 +7,8 @@ Invariant : stockage en UTC tz-naïf, conversion vers l'heure de Paris SEULEMENT
 à l'affichage (ici, dès load_db, car tout le dashboard est de l'affichage) ;
 les cycles réels (0/6/12/18Z) se retrouvent via utc_cycle()."""
 
+import ctypes
+import gc
 import os
 from typing import NamedTuple
 
@@ -22,7 +24,35 @@ from app.data.store import partitions_locales, store_active, store_signature
 from core.ui.dates import date_fr
 
 
+_SIG_EN_MEMOIRE = [None]  # signature de la base actuellement en cache
+
+
 def db_signature():
+    """Signature de la base ; nouvelle, elle libère AUSSITÔT l'ancienne :
+    `max_entries=1` ne l'évincerait qu'une fois la nouvelle chargée, les deux
+    tenant alors ensemble en mémoire. Jamais depuis la fonction cachée
+    elle-même : `clear()` y jetterait le verrou du calcul en cours."""
+    sig = _signature_source()
+    if sig != _SIG_EN_MEMOIRE[0]:
+        _SIG_EN_MEMOIRE[0] = sig
+        _base.clear()
+        _run_archive.clear()
+        _rendre_memoire()
+    return sig
+
+
+def _rendre_memoire():
+    """Sans cela les allocateurs gardent les pages de l'ancienne base et la
+    nouvelle s'y ajoute (~100 Mio au process)."""
+    gc.collect()
+    pa.default_memory_pool().release_unused()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # hors glibc
+        pass
+
+
+def _signature_source():
     """Signature (mtimes hot + archive) → invalide le cache au moindre nouveau
     run comme après un rollover hot/cold. Tant que l'archive n'existe pas
     (archivage canicule non activé), seule la composante hot varie — clé de

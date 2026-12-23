@@ -163,6 +163,7 @@ Vaut pour les DEUX apps (canicule et neige), chacune avec ses propres adaptateur
 ### Empreinte mémoire du dashboard canicule (fenêtre de lecture)
 - `load_db` ne tient en mémoire que les runs des `C.DB_WINDOW_DAYS` derniers jours (10 j), relatifs au DERNIER run stocké et jamais à l'horloge, filtres poussés DANS la lecture parquet. Ne jamais recharger la base entière (27 M lignes : process tué à 1 Go).
 - **Choisir un run = `runs_index`** (une ligne par run × modèle, TOUT l'historique, agrégé groupe de lignes par groupe de lignes) ; **lire ses lignes = `run_slice`**, qui va chercher un run archivé à la demande. Une sélection écrite sur `load_db` ignorerait les runs plus anciens que la fenêtre.
+- **L'ancienne base est libérée dès que `db_signature` change, AVANT de charger la nouvelle** (comme côté neige) : `max_entries=1` seul les tiendrait toutes deux à l'arrivée d'un run. Puis la mémoire est rendue au système (`release_unused` d'Arrow + `malloc_trim`), sans quoi les pages restent au process. Jamais de `clear()` depuis la fonction cachée.
 - **`openmeteo_presence` et `legacy_import_candidates` couvrent TOUT l'historique, jamais la fenêtre** : un run ancien y passerait pour absent et serait proposé à l'import (`tests/test_canicule_fenetre.py`).
 - La page Convergence se limite aux `C.CONVERGENCE_WINDOW_DAYS` derniers jours (17 j : au-delà de l'horizon de 16 j, un run ne porte plus de date à venir) ; un run de référence plus ancien est calculé à la demande.
 

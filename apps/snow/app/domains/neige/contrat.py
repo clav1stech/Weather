@@ -45,7 +45,8 @@ from apps.snow.app.data.db import load_hd, load_mf_local, load_mf_regional, memb
 from apps.snow.app.runtime import LOCAL_TZ
 
 from .weather_type import (CATEGORIES, CLASSIFICATION_SITE, PRECIP_BRUIT_MM_JOUR,
-                           RATIO_NEIGE_CM_PAR_MM, classify_member_day)
+                           RATIO_NEIGE_CM_PAR_MM, classify_member_day,
+                           jour_civil)
 
 COLONNES = [
     "bloc", "site", "evenement", "seuil", "unite", "support", "debut", "fin",
@@ -70,13 +71,6 @@ _CLES_AGREGAT = ["model", "run_date", "member", "site", "jour"]
 # --------------------------------------------------------------------------- #
 #  Calendrier
 # --------------------------------------------------------------------------- #
-def jour_civil(valid_time):
-    """Jour civil (minuit naïf, heure de Paris) d'une valeur horaire cumulée
-    sur ]t − 1 h, t]. Le décalage d'une heure ne franchit jamais un changement
-    d'heure de travers : ceux-ci tombent à 2-3 h, loin de minuit."""
-    return (pd.to_datetime(valid_time) - pd.Timedelta(hours=1)).dt.normalize()
-
-
 def bornes_jour(jour):
     """(debut, fin, heures) du jour civil de Paris `jour` (naïf) : bornes avec
     fuseau, durée réelle 23/24/25 h. Minuit n'est jamais ambigu à Paris."""
@@ -180,8 +174,7 @@ def _ligne(cle, membres, totaux, attendues, sources, fraicheur, origine,
             "membres_classables": n_cl, "membres_oui": int(cl["oui"].sum()),
             "par_modele": par_modele, "sources": sources,
             "disponibilite": dispo, "motif": motif,
-            "fraicheur": fraicheur if n_cl else None,
-            "origine": origine if n_cl else None, "proba": proba}
+            "fraicheur": fraicheur, "origine": origine, "proba": proba}
 
 
 def _absente(cle, attendues, motif):

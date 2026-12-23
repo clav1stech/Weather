@@ -9,13 +9,14 @@ from apps.snow import snow_config as SC
 from apps.snow.app.data.db import mean_spread_db, members_db
 from apps.snow.app.data.quality import quality_report
 from core.ui.components import page_header, table_style
+from core.ui.dates import date_fr
 from core.ui.plotly_theme import apply_layout
 
 
 def _quality_heatmap(history):
     """Matrice run × modèle : couleur = part de l'horizon contigu atteinte."""
     recent = history.head(6 * 4 * SC.RUN_QUALITY_LOOKBACK_DAYS).copy()
-    recent["cycle"] = recent["run_utc"].dt.strftime("%d %b %HZ")
+    recent["cycle"] = recent["run_utc"].map(lambda t: date_fr(t, "%d %b %HZ"))
     recent["ratio"] = (recent["reach_h"] / recent["horizon_h"]).clip(0, 1)
     recent["txt"] = recent.apply(
         lambda r: f"{r['reach_h'] / 24:.1f} j<br>{'✓' if r['complete'] else 'partiel'}",

@@ -15,6 +15,7 @@ import streamlit as st
 import config as C
 from app.runtime import LOCAL_TZ
 from app.data.store import load_store_df, store_active, store_signature
+from core.ui.dates import date_fr
 
 
 def db_signature():
@@ -160,7 +161,7 @@ def run_label_text(local_run_date):
     """Nom du run d'après son vrai cycle UTC, ex. « 30 Jun 2026 — 06Z » — jamais
     l'heure locale, qui ne correspond à aucun cycle synoptique réel."""
     u = utc_cycle(local_run_date)
-    return f"{u:%d %b %Y} — {u.hour:02d}Z"
+    return f"{date_fr(u, '%d %b %Y')} — {u.hour:02d}Z"
 
 
 @st.cache_data(show_spinner=False)

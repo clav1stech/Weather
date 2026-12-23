@@ -113,7 +113,7 @@ def z500_median_chart(med, titre):
         x=x, y=med["median"], mode="lines", name="Médiane Z500",
         line=dict(color="#7D3C98", width=3),
         customdata=med["n_membres"],
-        hovertemplate="%{x|%a %d %b · %Hh}<br>Médiane : %{y:.0f} m "
+        hovertemplate="%{x|%d/%m · %Hh}<br>Médiane : %{y:.0f} m "
                       "(%{customdata} membres)<extra></extra>"))
     return apply_layout(fig, title=titre, height="compact",
                         x_title="Échéance (date de validité)",

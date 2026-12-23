@@ -16,6 +16,7 @@ from apps.snow import snow_config as SC
 from apps.snow.app.data.store import (flux_signature as _signature, read_flux,
                                       read_flux_fenetre)
 from ..runtime import LOCAL_TZ
+from core.ui.dates import date_fr
 
 
 def db_signature():
@@ -348,7 +349,7 @@ def utc_cycle(local_run_date):
 def run_label_text(local_run_date):
     """Nom du run d'après son vrai cycle UTC (jamais l'heure locale)."""
     u = utc_cycle(local_run_date)
-    return f"{u:%d %b %Y} — {u.hour:02d}Z"
+    return f"{date_fr(u, '%d %b %Y')} — {u.hour:02d}Z"
 
 
 @st.cache_data(show_spinner=False)

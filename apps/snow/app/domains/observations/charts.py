@@ -24,7 +24,7 @@ def stations_chart(window, var, titre, unit):
         trace = True
         fig.add_scatter(x=g["valid_time"], y=g[var], name=_nom_long(station),
                         line=dict(color=station["color"], width=1.8),
-                        hovertemplate="%{x|%a %d %b %H:%M}<br>"
+                        hovertemplate="%{x|%d/%m %H:%M}<br>"
                                       f"%{{y:.1f}} {unit}<extra>{station['nom']}</extra>")
     if not trace:
         return None

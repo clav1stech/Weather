@@ -23,6 +23,7 @@ from .charts import (daily_snow_chart, lpn_chart,
                      hourly_vertical_weather_chart, weather_type_chart,
                      weather_type_strip_chart)
 from core.ui.components import empty_state, kpi_card, page_header, status_banner
+from core.ui.dates import date_fr
 
 
 def _kpi_prochaine_chute(daily):
@@ -52,7 +53,7 @@ def _hd_daily_table(summary):
     table = display.pivot(index="altitude_m", columns="date", values="bilan")
     table = table.sort_index(ascending=False)
     table.index = [f"{alt:.0f} m" for alt in table.index]
-    table.columns = [f"{pd.Timestamp(date):%a %d %b}" for date in table.columns]
+    table.columns = [date_fr(date, '%a %d %b') for date in table.columns]
     table.index.name = "Altitude"
     return table
 
@@ -68,7 +69,7 @@ def _bandeau_prochaine_neige(daily_sommet):
                       sub="sur l'horizon visible des runs à horizon plein")
         return
     palier = logic.palier_neige(chute["attendu"])
-    status_banner(f"Prochaine neige au sommet : {chute['date']:%a %d %b}",
+    status_banner(f"Prochaine neige au sommet : {date_fr(chute['date'], '%a %d %b')}",
                   niveau=logic.niveau_neige(chute["attendu"]),
                   sub=f"{palier} · ~{chute['attendu']:.0f} cm attendus · "
                       f"{chute['prob'] * 100:.0f} % des scénarios")
@@ -99,7 +100,7 @@ def _tuile_changement_temps(weather, bascule):
         return
     detail = regime.detail
     if regime.key == "perturbe" and bascule is not None:
-        detail = f"{regime.detail} · dès {bascule:%a %d}"
+        detail = f"{regime.detail} · dès {date_fr(bascule, '%a %d')}"
     kpi_card("Changement de temps", regime.label, sub=detail)
 
 
@@ -311,7 +312,7 @@ def page_neige(runs, sig):
                         width="stretch")
         jours = logic.jours_a_neige(daily_sommet)
         if jours is not None and not jours.empty:
-            lignes = [f"**{r['date']:%a %d %b}** "
+            lignes = [f"**{date_fr(r['date'], '%a %d %b')}** "
                       f"{logic.palier_neige(r['attendu'])} "
                       f"(~{r['attendu']:.0f} cm · {r['prob'] * 100:.0f} %)"
                       for _, r in jours.iterrows()]

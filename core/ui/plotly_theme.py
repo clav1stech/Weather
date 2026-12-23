@@ -14,6 +14,9 @@ marges, position de légende) — c'est là que le rendu divergeait d'un graphiq
 à l'autre.
 """
 
+from datetime import date
+
+import numpy as np
 import plotly.graph_objects as go
 import plotly.io as pio
 
@@ -37,6 +40,12 @@ _BOTTOM = {"nu": 10, "legende": 60}
 # Titre calé en haut à gauche, dans le blanc de la marge : il se lit comme un
 # libellé de section, pas comme une légende centrée qui mange la zone de tracé.
 _TITLE_POS = dict(x=0, xanchor="left", xref="paper", y=0.98, yanchor="top")
+
+
+# Dates en numérique : le navigateur n'a que les noms de mois anglais.
+_TICKS_DATES = [dict(dtickrange=[None, 86_399_999], value="%Hh\n%d/%m"),
+                dict(dtickrange=[86_400_000, "M1"], value="%d/%m"),
+                dict(dtickrange=["M1", None], value="%m/%Y")]
 
 
 def _template(dark):
@@ -97,6 +106,15 @@ def chart_height(height):
     return int(height)
 
 
+def _abscisse_dates(fig):
+    """Une trace de la figure porte-t-elle des dates en abscisse ?"""
+    for trace in fig.data:
+        x = getattr(trace, "x", None)
+        if x is not None and len(x) and isinstance(x[0], (date, np.datetime64)):
+            return True
+    return False
+
+
 def apply_layout(fig, *, height="standard", title=None, legend="top",
                  hovermode="x unified", x_title=None, y_title=None,
                  bottom=None, dark=None, **extra):
@@ -147,7 +165,10 @@ def apply_layout(fig, *, height="standard", title=None, legend="top",
         # elle fait partie du contrat de rendu vérifié par les tests.
         fig.update_layout(title=dict(text=title, **_TITLE_POS))
     else:
-        fig.update_layout(title=None)
+        # Chaîne vide et non None : le navigateur écrirait « undefined ».
+        fig.update_layout(title_text="")
+    if _abscisse_dates(fig):
+        fig.update_xaxes(tickformatstops=_TICKS_DATES, hoverformat="%d/%m %Hh%M")
     if legend_cfg is not None:
         fig.update_layout(legend=legend_cfg)
     if x_title is not None:

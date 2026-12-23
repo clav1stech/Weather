@@ -9,6 +9,7 @@ from apps.snow import snow_config as SC
 from ...ui.theme import _ink, _rgba
 from core.ui.plotly_theme import apply_layout
 from core.stats.ensemble import model_data, model_medians, super_ensemble
+from core.ui.dates import date_fr
 
 
 def hourly_vertical_weather_chart(profile):
@@ -65,7 +66,7 @@ def hourly_vertical_weather_chart(profile):
                             and snow >= 0.1:
                         amount += f" · neige {snow:.1f} cm"
                 hover.append(
-                    f"<b>{pd.Timestamp(vt):%a %d %b · %Hh}</b><br>"
+                    f"<b>{date_fr(vt, '%a %d %b · %Hh')}</b><br>"
                     f"{alt:.0f} m · {label}<br>{amount}"
                     f"<br>T2m {temp:+.1f} °C<br>Source : {source}")
             fig.add_scatter(
@@ -85,7 +86,7 @@ def hourly_vertical_weather_chart(profile):
     return apply_layout(
         fig, height="standard", legend="bottom", hovermode="closest", bottom=90,
         xaxis=dict(tickmode="array", tickvals=ticks,
-                   ticktext=[f"{t:%a %d}<br>{t:%Hh}" for t in ticks],
+                   ticktext=[f"{date_fr(t, '%a %d')}<br>{t:%Hh}" for t in ticks],
                    range=[profile["valid_time"].min(), profile["valid_time"].max()]),
         yaxis=dict(title="Altitude", tickmode="array",
                    tickvals=sorted(profile["altitude_m"].unique()),
@@ -134,14 +135,14 @@ def weather_type_strip_chart(daily):
                     line=dict(color=_ink(), width=0.4)),
         text=labels, textposition="inside", insidetextanchor="middle",
         textfont=dict(size=12), customdata=customdata,
-        hovertemplate=("J+%{customdata[0]} · %{x|%a %d %b}<br>"
+        hovertemplate=("J+%{customdata[0]} · %{x|%d/%m}<br>"
                        "neige %{customdata[1]:.0f} %<br>"
                        "pluie %{customdata[2]:.0f} %<br>"
                        "sec %{customdata[3]:.0f} %<br>"
                        "mixte %{customdata[4]:.0f} %<br>"
                        "%{customdata[5]:.0f} membres classés<extra></extra>"),
     ))
-    ticks = [f"J+{int(j)}<br>{d:%a %d}"
+    ticks = [f"J+{int(j)}<br>{date_fr(d, '%a %d')}"
              for d, j in zip(daily["date"], daily["jour"])]
     return apply_layout(
         fig, height="strip", legend=None, hovermode="closest", bottom=45,
@@ -155,7 +156,7 @@ def weather_type_chart(daily, hd_reference=None):
     styles = {
         "neigeux": ("Neigeux", "#5DADE2"),
         "pluvieux": ("Pluvieux (≥ 2 mm)", "#2874A6"),
-        "sec": ("Sec / ensoleillé", "#F4D03F"),
+        "sec": ("Sec", "#F4D03F"),
         "mixte": ("Trace / mixte / incertain", "#AAB7B8"),
     }
     fig = go.Figure()
@@ -168,7 +169,7 @@ def weather_type_chart(daily, hd_reference=None):
             marker_color=color, text=text, textposition="inside",
             insidetextanchor="middle", textfont=dict(size=17),
             customdata=np.stack([daily["jour"], daily["n_classes"]], axis=-1),
-            hovertemplate=("J+%{customdata[0]} · %{x|%a %d %b}<br>"
+            hovertemplate=("J+%{customdata[0]} · %{x|%d/%m}<br>"
                            f"{label} %{{y:.0f}} %<br>"
                            "%{customdata[1]} membres classés avant pondération"
                            "<extra></extra>"),
@@ -202,7 +203,7 @@ def weather_type_chart(daily, hd_reference=None):
             hovertext=hover, hovertemplate="%{hovertext}<extra></extra>",
             showlegend=False,
         )
-    ticks = [f"J+{int(j)}<br>{d:%a %d}"
+    ticks = [f"J+{int(j)}<br>{date_fr(d, '%a %d')}"
              for d, j in zip(daily["date"], daily["jour"])]
     return apply_layout(
         fig, height="tall", legend="bottom", bottom=100, barmode="stack",
@@ -219,7 +220,7 @@ def daily_snow_chart(daily, site_code):
     fig = go.Figure()
     fig.add_bar(x=daily["date"], y=daily["attendu"], name="Cumul attendu (cm)",
                 marker_color=_rgba(color, 0.75),
-                hovertemplate="%{x|%a %d %b}<br>attendu %{y:.1f} cm<extra></extra>")
+                hovertemplate="%{x|%d/%m}<br>attendu %{y:.1f} cm<extra></extra>")
     fig.add_scatter(x=daily["date"], y=daily["P90"], name="P90 (cm)",
                     mode="markers", marker=dict(color=color, symbol="line-ew-open", size=14))
     fig.add_scatter(x=daily["date"], y=daily["prob"] * 100, name="Proba ≥ 1 cm (%)",
@@ -325,16 +326,16 @@ def mf_meteogram(series, title):
     fig = go.Figure()
     fig.add_bar(x=series["valid_time"], y=series["neige_mm"], name="Neige",
                 marker_color="#5DADE2",
-                hovertemplate="%{x|%a %d %b · %Hh}<br>neige %{y:.1f} mm éq."
+                hovertemplate="%{x|%d/%m · %Hh}<br>neige %{y:.1f} mm éq."
                               "<extra></extra>")
     fig.add_bar(x=series["valid_time"], y=series["pluie_mm"], name="Pluie",
                 marker_color="#2874A6",
-                hovertemplate="%{x|%a %d %b · %Hh}<br>pluie %{y:.1f} mm"
+                hovertemplate="%{x|%d/%m · %Hh}<br>pluie %{y:.1f} mm"
                               "<extra></extra>")
     fig.add_scatter(x=series["valid_time"], y=series["t2m_c"], name="T2m",
                     yaxis="y2", mode="lines",
                     line=dict(color=_ink(), width=1.6, dash="dot"),
-                    hovertemplate="%{x|%a %d %b · %Hh}<br>T2m %{y:+.1f} °C"
+                    hovertemplate="%{x|%d/%m · %Hh}<br>T2m %{y:+.1f} °C"
                                   "<extra></extra>")
     apply_layout(
         fig, title=title, height="standard", legend="bottom", bottom=85,
@@ -375,7 +376,7 @@ def ptype_strip(frise):
         x=frise["valid_time"], y=[1] * len(frise),
         marker=dict(color=colors, line=dict(color=_ink(), width=0.4)),
         customdata=np.stack([frise["label"], frise["code"]], axis=-1),
-        hovertemplate="%{x|%a %d %b · %Hh}<br>%{customdata[0]}"
+        hovertemplate="%{x|%d/%m · %Hh}<br>%{customdata[0]}"
                       "<br>code ptype %{customdata[1]:.0f}<extra></extra>"))
     return apply_layout(
         fig, height="strip", legend=None, hovermode="closest", bottom=35,
@@ -415,7 +416,7 @@ def revisions_chart(series):
             line=dict(color=couleur, width=2),
             marker=dict(symbol=symboles, size=8, color=couleur),
             customdata=np.column_stack([delta, serie["sources"], serie["detail"]]),
-            hovertemplate=(f"{nom} · édition %{{x|%a %d %Hh}} · %{{y:.0f}} % "
+            hovertemplate=(f"{nom} · édition %{{x|%d/%m %Hh}} · %{{y:.0f}} % "
                            "(%{customdata[0]})<br>%{customdata[1]}"
                            "<br>oui/classables : %{customdata[2]}<extra></extra>"))
     return apply_layout(fig, height="compact", legend="bottom", hovermode="closest",

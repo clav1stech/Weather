@@ -19,6 +19,7 @@ from ..data.db import run_label_text
 from ..data.runsets import mean_runs, mean_runs_all
 from ..ui.theme import _ink, _rgba
 from core.ui.components import empty_state, page_header
+from core.ui.dates import date_fr
 from core.ui.plotly_theme import apply_layout
 
 N_RUNS = 8   # valeur initiale du nombre de runs mean superposés / comparés
@@ -99,7 +100,7 @@ def _convergence_chart(piv, base_color, unit, spread_piv=None,
                                     line=dict(width=0), fill="tonexty",
                                     fillcolor=_rgba(base_color, 0.16),
                                     name=envelope_label,
-                                    hovertemplate=("%{x|%d %b %Hh}<br>borne basse "
+                                    hovertemplate=("%{x|%d/%m %Hh}<br>borne basse "
                                                    "%{y:.1f}<extra></extra>"))
         elif recent and spread_piv is not None and rd in spread_piv.columns:
             aligned = pd.concat([piv[rd].rename("mean"),
@@ -114,7 +115,7 @@ def _convergence_chart(piv, base_color, unit, spread_piv=None,
                                 line=dict(width=0), fill="tonexty",
                                 fillcolor=_rgba(base_color, 0.16),
                                 name="Run récent ± 1 écart-type",
-                                hovertemplate=("%{x|%d %b %Hh}<br>borne basse "
+                                hovertemplate=("%{x|%d/%m %Hh}<br>borne basse "
                                                "%{y:.1f}<extra></extra>"))
         fig.add_scatter(
             x=piv.index, y=piv[rd], name=run_label_text(rd),
@@ -148,7 +149,7 @@ def _revision_heatmap(delta, unit):
     fig = go.Figure(go.Heatmap(
         z=delta.values,
         x=[run_label_text(rd) for rd in delta.columns],
-        y=[pd.Timestamp(vt).strftime("%d %b %Hh") for vt in delta.index],
+        y=[date_fr(vt, "%d %b %Hh") for vt in delta.index],
         colorscale="RdBu_r", zmid=0, zmin=-abs_max, zmax=abs_max,
         colorbar=dict(title=f"Révision<br>({unit})"),
         hovertemplate=("Run %{x}<br>Échéance %{y}<br>Révision : "

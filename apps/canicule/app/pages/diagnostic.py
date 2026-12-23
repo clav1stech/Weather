@@ -15,6 +15,7 @@ from app.data.presence import (
     _missing_by_run, _nearest_om_run, legacy_presence, legacy_signature,
     openmeteo_presence)
 from core.ui.components import empty_state, page_header, table_style
+from core.ui.dates import date_fr
 from core.ui.plotly_theme import apply_layout
 
 
@@ -153,7 +154,7 @@ def page_diagnostic(runs, sig):
               .drop_duplicates(subset=["run_date", "model"], keep="first"))
         lg_disp = lg.copy()
         lg_disp["run_key"] = lg_disp["run_date"].map(
-            lambda t: f"{t:%d %b %Y} — {t.hour:02d}Z")
+            lambda t: f"{date_fr(t, '%d %b %Y')} — {t.hour:02d}Z")
         lg_disp["lead_days"] = lg_disp["lead_h"] / 24
         order_df = (lg_disp[["run_key", "run_date"]].drop_duplicates()
                     .sort_values("run_date", ascending=False))
@@ -207,9 +208,9 @@ def page_diagnostic(runs, sig):
                     flags.append("horizon divergent")
             rows.append({
                 "_sort": ref,
-                "Run legacy": f"{ref:%d %b} {ref.hour:02d}Z",
+                "Run legacy": f"{date_fr(ref, '%d %b')} {ref.hour:02d}Z",
                 "Modèle": lr["model"],
-                "Cycle OM": (f"{om_row['run_utc']:%d %b %HZ}" if om_row is not None else "—"),
+                "Cycle OM": (date_fr(om_row['run_utc'], '%d %b %HZ') if om_row is not None else "—"),
                 "Δ cycle (h)": round(gap_h, 1) if not pd.isna(gap_h) else np.nan,
                 "Horizon OM (j)": round(lead_om, 1) if not pd.isna(lead_om) else np.nan,
                 "Horizon legacy (j)": round(lead_lg, 1) if not pd.isna(lead_lg) else np.nan,

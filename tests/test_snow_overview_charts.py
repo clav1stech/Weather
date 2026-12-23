@@ -122,7 +122,7 @@ def test_weather_type_chart_est_empile_a_100_pourcent():
     assert sum(float(trace.y[0]) for trace in bars) == 100.0
     assert {trace.name for trace in bars} == {
         "Neigeux", "Pluvieux (≥ 2 mm)",
-        "Sec / ensoleillé", "Trace / mixte / incertain"}
+        "Sec", "Trace / mixte / incertain"}
     # Barres empilées sans étiquette : la légende et le survol portent le sens.
     assert {trace.text[0] for trace in bars} == {""}
     hd_trace = [trace for trace in fig.data if trace.type == "scatter"][0]

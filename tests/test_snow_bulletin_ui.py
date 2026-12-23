@@ -18,11 +18,29 @@ sys.path.insert(0, _ROOT)
 
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-from apps.snow.app.domains.neige.bulletin import creneaux_phase  # noqa: E402
+from apps.snow.app.domains.neige.bulletin import (  # noqa: E402
+    _etat_donnees, creneaux_phase)
+
+
+def test_etat_donnees_run_gele_hors_portee():
+    """Des runs qui ne couvrent plus aucun jour gardent leur origine et leur âge."""
+    from apps.snow.app.domains.neige import contrat as K
+    runs = {"ECMWF": pd.Timestamp("2026-07-21 02:00")}
+    now = pd.Timestamp("2027-01-10 12:00", tz=K.LOCAL_TZ)
+    aucun = pd.DataFrame(columns=["model", "classable", "oui", "heures"])
+    ligne = K._ligne({}, aucun, {"ECMWF": 50}, 24,
+                     [("ECMWF", K._paris(runs["ECMWF"]), "git_gele")],
+                     K._fraicheur(list(runs.values()), now, 18), "git_gele",
+                     "hors portée des runs")
+    assert ligne["proba"] is None
+    texte, niveau = _etat_donnees(pd.DataFrame([ligne]))
+    assert "données périmées" in texte and "copie git gelée" in texte
+    assert niveau == "warn"
 
 
 def test_creneaux_phase():
-    heures = pd.date_range("2027-01-10 00:00", periods=18, freq="h")
+    # Valeur à t = cumul de ]t − 1 h, t] : la journée va de 01:00 à 00:00.
+    heures = pd.date_range("2027-01-10 01:00", periods=18, freq="h")
     phases = ["sec"] * 6 + ["neige", "pluie"] + ["sec"] * 4 + ["pluie"] * 6
     profil = pd.DataFrame({
         "valid_time": heures, "altitude_m": 1300, "phase": phases,

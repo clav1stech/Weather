@@ -43,6 +43,7 @@ from .revisions import revisions
 from .weather_type import PRECIP_BRUIT_MM_JOUR, PRECIP_PLUIE_SIGNIFICATIVE_MM_JOUR
 from core.ui.components import (badge, cell_grid, empty_state, kpi_row,
                                 page_header, risk_calendar, status_banner)
+from core.ui.dates import date_fr
 
 _B = f"{PRECIP_BRUIT_MM_JOUR:.1f}".replace(".", ",")
 _P = f"{PRECIP_PLUIE_SIGNIFICATIVE_MM_JOUR:.1f}".replace(".", ",")
@@ -88,11 +89,9 @@ def _seuil(row):
 def _etats(row):
     """États lisibles d'une ligne (texte, sans couleur) : le motif d'absence
     ou de couverture partielle est toujours repris tel quel."""
-    if row["disponibilite"] == "absent":
-        return [f"absent : {row['motif']}"]
     out = []
-    if row["disponibilite"] == "partiel":
-        out.append(f"partiel : {row['motif']}")
+    if row["disponibilite"] != "ok":
+        out.append(f"{row['disponibilite']} : {row['motif']}")
     if row["fraicheur"] == "périmée":
         out.append("périmée")
     if row["origine"] == "git_gele":
@@ -106,8 +105,8 @@ def _glyphes(etats):
 
 def _fenetre(row):
     if row["support"] == "cumul_24h_glissant":
-        return f"24 h glissantes jusqu'au {row['fin']:%a %d à %H:%M}"
-    return f"jour civil du {row['debut']:%a %d %b} ({row['heures_attendues']} h)"
+        return f"24 h glissantes jusqu'au {date_fr(row['fin'], '%a %d à %H:%M')}"
+    return f"jour civil du {date_fr(row['debut'], '%a %d %b')} ({row['heures_attendues']} h)"
 
 
 def _detail_modeles(par_modele):
@@ -172,7 +171,7 @@ def _etat_donnees(ens):
 
 def _bandeau(into, site, par, jour, evenements, ens, c, j0):
     texte, niveau = _etat_donnees(ens)
-    status_banner(f"{jour:%A %d %B} · {SC.SITE_BY_CODE[site]['nom']} — "
+    status_banner(f"{date_fr(jour, '%A %d %B')} · {SC.SITE_BY_CODE[site]['nom']} — "
                   f"{_scenario(site, par, jour, evenements)}",
                   sub=texte, niveau=niveau, into=into)
     kpi_row([_carte(par[(e, jour)]._asdict(), lib, d,
@@ -224,7 +223,7 @@ def _date_active(jours):
 def _tableau(par, jours, evenements):
     """Tous les événements × jours, mêmes chiffres que les cases."""
     return pd.DataFrame(
-        {f"{j:%a %d}": [_pct(par[(e, j)].proba_aff) for e, *_ in evenements]
+        {date_fr(j, '%a %d'): [_pct(par[(e, j)].proba_aff) for e, *_ in evenements]
          for j in jours},
         index=pd.Index([lib for _, lib, _ in evenements], name="Événement"))
 
@@ -249,13 +248,13 @@ def _section_jours(par, horizon_jours, evenements):
         r = par[(principal, j)]._asdict()
         autres = " · ".join(
             f"{_COURT[e]} {_pct(par[(e, j)].proba_aff)}" for e, *_ in evenements[1:])
-        cases.append({"date": f"{j:%a %d}", "valeur": _pct(r["proba_aff"]),
+        cases.append({"date": date_fr(j, '%a %d'), "valeur": _pct(r["proba_aff"]),
                       "sub": autres or None, "flag": _glyphes(_etats(r)) or None,
                       "niveau": logic.niveau_proba(r["proba_aff"]),
                       "aide": " · ".join(_etats(r)) or None, "actif": j == actif})
     risk_calendar(cases)
     jour = st.pills("Date active", jours, key="bulletin_date", required=True,
-                    format_func=lambda d: f"{d:%a %d}")
+                    format_func=lambda d: date_fr(d, '%a %d'))
     st.caption(f"{_LEGENDE_GLYPHES}. Les événements ne s'excluent pas : leur "
                "total peut dépasser 100 %.")
     with st.expander("Tableau des probabilités par jour"):
@@ -281,13 +280,13 @@ def _section_revisions(sig, site, jour, evenements):
     tete.subheader("Évolution de la prévision")
     n_max = max(len(v) for v in valides.values())
     if n_max < 2:
-        tete.caption(f"{jour:%A %d %B} · même journée cible")
+        tete.caption(f"{date_fr(jour, '%A %d %B')} · même journée cible")
         empty_state("Historique insuffisant : "
                     + ("une seule édition reconstructible" if n_max
                        else "aucune édition n'atteint encore ce jour")
                     + " dans la fenêtre des membres conservés.")
         return
-    tete.caption(f"{jour:%A %d %B} · {len(ref)} éditions, même journée cible")
+    tete.caption(f"{date_fr(jour, '%A %d %B')} · {len(ref)} éditions, même journée cible")
     delta = ref["delta_pp"].iloc[-1] if len(ref) else None
     if delta is not None and pd.notna(delta):
         badge(f"{_COURT[principal]} {delta:+.0f} pts", niveau="info", into=ecart)
@@ -320,11 +319,13 @@ def creneaux_phase(profil_jour, creneau_h=_CRENEAU_H):
     créneau prend la phase non sèche qu'il contient, « Mixte » si neige et
     pluie s'y côtoient (ou phase mixte directe), « Sec » si toutes ses heures
     sont sèches, « — » (vide) sans aucune heure — jamais « Sec » par défaut.
+    Une valeur à t cumule ]t − 1 h, t] : elle va au créneau de t − 1 h.
     Lignes dans l'ordre croissant des altitudes ; quantités au survol."""
     debuts = range(0, 24, creneau_h)
     colonnes = [f"{h:02d} h" for h in debuts]
     p = profil_jour.assign(
-        _cr=pd.to_datetime(profil_jour["valid_time"]).dt.hour // creneau_h * creneau_h)
+        _cr=(pd.to_datetime(profil_jour["valid_time"])
+             - pd.Timedelta(hours=1)).dt.hour // creneau_h * creneau_h)
     lignes = []
     for alt in sorted(p["altitude_m"].unique()):
         cellules = []
@@ -352,7 +353,7 @@ def creneaux_phase(profil_jour, creneau_h=_CRENEAU_H):
 
 def _section_altitude(jour, heure):
     st.subheader("Pluie et neige par altitude")
-    st.caption(f"{jour:%A %d %B} · scénario à maille fine (AROME-PI/IFS, "
+    st.caption(f"{date_fr(jour, '%A %d %B')} · scénario à maille fine (AROME-PI/IFS, "
                "AROME HD, ICON-D2)")
     profil, _, _ = profil_maille_fine(load_hd(hd_signature()), mf_local_signature(),
                                       heure.tz_localize(None))

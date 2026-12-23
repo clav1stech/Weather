@@ -54,7 +54,7 @@ def comparaison_stations(dfw, titre, complement_6m=None):
             x=g["valid_time"], y=g["t"], mode="lines+markers",
             name=station["nom"], line=dict(color=station["color"], width=2),
             marker=dict(size=4),
-            hovertemplate=f"{station['nom']} · %{{x|%a %d %b %Hh%M}}<br>"
+            hovertemplate=f"{station['nom']} · %{{x|%d/%m %Hh%M}}<br>"
                           "%{y:.1f} °C<extra></extra>"))
         if comp.empty:
             continue
@@ -71,7 +71,7 @@ def comparaison_stations(dfw, titre, complement_6m=None):
             x=xs, y=ys, mode="lines", name=f"{station['nom']} (6 min)",
             showlegend=False,
             line=dict(color=station["color"], width=1.6, dash="dot"),
-            hovertemplate=f"{station['nom']} · 6 min · %{{x|%a %d %b %Hh%M}}<br>"
+            hovertemplate=f"{station['nom']} · 6 min · %{{x|%d/%m %Hh%M}}<br>"
                           "%{y:.1f} °C<extra></extra>"))
         t_max_global = max(t_max_global, g6["valid_time"].max())
     if fig.data:
@@ -89,7 +89,7 @@ def ecart_icu_chart(ecarts):
               for e in ecarts["ecart"]]
     fig = go.Figure(go.Bar(
         x=ecarts["valid_time"], y=ecarts["ecart"], marker_color=colors,
-        hovertemplate="%{x|%a %d %b %Hh%M}<br>Écart urbain − aéré : "
+        hovertemplate="%{x|%d/%m %Hh%M}<br>Écart urbain − aéré : "
                       "%{y:+.1f} °C<extra></extra>"))
     _bandes_nocturnes(fig, ecarts["valid_time"].min(), ecarts["valid_time"].max())
     fig.add_hline(y=0, line=dict(color=_ink(), width=1))
@@ -128,7 +128,7 @@ def vintage_comparison_chart(obs_df, vintage_series_df, titre):
             x=obs["valid_time"], y=obs["t"], mode="lines",
             name=f"Observé ({ref['nom']})",
             line=dict(color=ref["color"], width=3.5),
-            hovertemplate="Observé · %{x|%a %d %b %Hh%M}<br>%{y:.1f} °C<extra></extra>"))
+            hovertemplate="Observé · %{x|%d/%m %Hh%M}<br>%{y:.1f} °C<extra></extra>"))
 
     leads = (sorted(vintage_series_df["lead_h"].unique())
              if vintage_series_df is not None and not vintage_series_df.empty else [])
@@ -147,7 +147,7 @@ def vintage_comparison_chart(obs_df, vintage_series_df, titre):
             line=dict(color=_rgba(_VINTAGE_HEX, alpha),
                       width=2.5 if h == 0 else 1.6,
                       dash="solid" if h == 0 else "dot"),
-            hovertemplate=f"{label} · %{{x|%a %d %b %Hh%M}}<br>%{{y:.1f}} °C<extra></extra>"))
+            hovertemplate=f"{label} · %{{x|%d/%m %Hh%M}}<br>%{{y:.1f}} °C<extra></extra>"))
 
     if fig.data:
         xs = []

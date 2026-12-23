@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.2.0-rc.9] - 2026-12-23
+Dashboards : dates en français et correctifs d'affichage de la recette hivernale.
+
+- Bulletin neige : un ensemble en panne garde son origine et son âge (« périmée »,
+  copie git gelée) ; badge latéral « Prévision périmée » selon l'âge du run.
+- Coupe par altitude et bilans à maille fine : la valeur de 00:00 compte pour la
+  veille (`weather_type.jour_civil`).
+- Graphiques sans titre : plus de « undefined ».
+- Type de temps : libellé « Sec », sans mention de soleil.
+- Dates en français (`core/ui/dates.py`), numériques sur les axes et infobulles.
+
 ## [3.2.0-rc.8] - 2026-12-02
 Bulletin neige : mise en page alignée sur la maquette.
 

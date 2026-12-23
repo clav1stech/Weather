@@ -18,6 +18,7 @@ from ...data.observations import (daily_txtn_obs, latest_obs, obs_signature,
 from . import logic
 from .charts import stations_chart
 from core.ui.components import empty_state, kpi_card, page_header
+from core.ui.dates import date_fr
 
 
 def _carte_station(col, station, obs):
@@ -34,7 +35,7 @@ def _carte_station(col, station, obs):
     if pd.notna(obs.get("humidite")):
         extras.append(f"{obs['humidite']:.0f} %")
     perimee = logic.est_perimee(obs["valid_time"])
-    horodatage = (f"obs ancienne ({obs['valid_time']:%d %b %H:%M})" if perimee
+    horodatage = (f"obs ancienne ({date_fr(obs['valid_time'], '%d %b %H:%M')})" if perimee
                   else f"{obs['valid_time']:%H:%M}")
     kpi_card(f"{station['nom']} · {station['alt']} m",
              f"{t:.1f}" if pd.notna(t) else "n/d",
@@ -103,14 +104,14 @@ def page_observations(runs, sig):
     if txtn is not None and not txtn.empty:
         st.subheader("Tx / Tn observés — jours révolus complets")
         table = txtn.assign(
-            jour=txtn["date"].dt.strftime("%a %d %b"),
+            jour=txtn["date"].map(lambda t: date_fr(t, "%a %d %b")),
             txtn=[f"{r.tx:.1f} / {r.tn:.1f} °C"
                   if pd.notna(r.tx) and pd.notna(r.tn) else "n/d"
                   for r in txtn.itertuples()],
         ).pivot(index="jour", columns="station_nom", values="txtn")
         # Ré-ordonne lignes (chronologique) et colonnes (ordre config).
         ordre_jours = (txtn.drop_duplicates("date").sort_values("date"))
-        table = table.reindex(ordre_jours["date"].dt.strftime("%a %d %b"))
+        table = table.reindex(ordre_jours["date"].map(lambda t: date_fr(t, "%a %d %b")))
         noms = [s["nom"] for s in SC.OBS_STATIONS if s["nom"] in table.columns]
         st.table(table[noms])
         st.caption(f"Jours comptant au moins {SC.OBS_JOUR_COMPLET_MIN_H} h "

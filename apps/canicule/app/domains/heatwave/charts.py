@@ -13,6 +13,7 @@ from app.domains.heatwave.logic import (
     PROB_CANICULE_QUASI, PROB_RISQUE_MARQUE, PROB_RISQUE_MODERE, TREND_STRONG_C,
     _canicule_label, _confiance_label, _tendance_label, incertitude_txtn)
 from core.ui.plotly_theme import apply_layout
+from core.ui.dates import date_fr
 
 
 def ligne_de_flottaison(syn, seuil_chaleur, seuil_canicule, titre):
@@ -26,7 +27,7 @@ def ligne_de_flottaison(syn, seuil_chaleur, seuil_canicule, titre):
                              name="Marge d'incertitude", hoverinfo="skip"))
     fig.add_trace(go.Scatter(x=x, y=syn["Médiane"], mode="lines", name="Tendance (médiane)",
                              line=dict(color=_ink(), width=3),
-                             hovertemplate="%{x|%a %d %b · %Hh}<br>Médiane : %{y:.1f} °C<extra></extra>"))
+                             hovertemplate="%{x|%d/%m · %Hh}<br>Médiane : %{y:.1f} °C<extra></extra>"))
     # Normale climatique saisonnière (cosinus) — courbe, pas une simple ligne.
     fig.add_trace(go.Scatter(x=x, y=clim_normal(x), mode="lines", name="Normale climatique",
                              line=dict(color="#2980B9", width=2, dash="dot"),
@@ -73,10 +74,10 @@ def cases_calendrier_risques(jours, seuil, txtn=None):
     cases = []
     for d, prob, med, p90 in zip(jours["date"], jours["prob"],
                                  jours["Médiane"], jours["P90"]):
-        aide = (f"{d:%a %d %b} — {_canicule_label(prob)}"
+        aide = (f"{date_fr(d, '%a %d %b')} — {_canicule_label(prob)}"
                 f" · Médiane {med:.1f} °C · P90 {p90:.1f} °C"
                 f" · P(≥ {seuil:.0f} °C) {prob * 100:.0f} %")
-        case = {"date": f"{d:%a %d %b}", "niveau": _niveau_risque(prob),
+        case = {"date": date_fr(d, '%a %d %b'), "niveau": _niveau_risque(prob),
                 "sub": f"{prob * 100:.0f} % de risque"}
         r = by_day.get(pd.Timestamp(d).normalize())
         if r is not None:
@@ -107,7 +108,7 @@ def tendance_heatmap(tend):
     for _, r in tend.iterrows():
         arrow, lib = _tendance_label(r["delta"])
         arrows.append(arrow)
-        hovers.append(f"{r['target']:%a %d %b}<br>Ces derniers jours : {lib}")
+        hovers.append(f"{date_fr(r['target'], '%a %d %b')}<br>Ces derniers jours : {lib}")
     zmax = max(float(tend["delta"].abs().max()), TREND_STRONG_C)
     fig = go.Figure(go.Heatmap(
         x=tend["target"], y=["Tendance récente"], z=[tend["delta"].tolist()],
@@ -116,7 +117,7 @@ def tendance_heatmap(tend):
         customdata=[hovers], hovertemplate="%{customdata}<extra></extra>",
         showscale=False))
     return apply_layout(fig, height="strip", legend=None, hovermode="closest",
-                        xaxis=dict(title=None, tickformat="%a %d/%m", type="date"),
+                        xaxis=dict(title=None, tickformat="%d/%m", type="date"),
                         yaxis=dict(visible=False))
 
 
@@ -127,7 +128,7 @@ def confiance_chart(daily, seuil_chaleur, seuil_canicule):
     orange = le chiffre du jour est à prendre avec des pincettes."""
     labels_colors = [_confiance_label(s) for s in daily["Spread"]]
     texts = [
-        f"{d:%a %d %b}<br>Fourchette probable : {p10:.0f} à {p90:.0f} °C"
+        f"{date_fr(d, '%a %d %b')}<br>Fourchette probable : {p10:.0f} à {p90:.0f} °C"
         f"<br>Scénario médian : {m:.1f} °C<br>Confiance : {lab}"
         for d, p10, p90, m, (lab, _) in zip(daily["date"], daily["P10"], daily["P90"],
                                             daily["Médiane"], labels_colors)
@@ -150,4 +151,4 @@ def confiance_chart(daily, seuil_chaleur, seuil_canicule):
                   annotation_position="top left", annotation_font=dict(color="#C0392B", size=11))
     return apply_layout(fig, height="standard", y_title="Température à 850 hPa (°C)",
                         barmode="overlay",
-                        xaxis=dict(title=None, tickformat="%a %d/%m", type="date"))
+                        xaxis=dict(title=None, tickformat="%d/%m", type="date"))

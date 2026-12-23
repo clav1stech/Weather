@@ -183,6 +183,7 @@ dans `config.py` / `snow_config.py` et arrivent en paramètres.
 | `core/ui/design.py` | feuille de style générée depuis les jetons (variables `--wx-*`, classes `wx-*`) | `stylesheet` |
 | `core/ui/components.py` | composants rendus à partir des seules classes `wx-*` | `page_header`, `status_banner`, `kpi_card`/`kpi_html`/`kpi_row`, `badge`, `risk_calendar` (jour `actif` marqué), `cell_grid` (matrice lignes × colonnes teintées), `empty_state`, `table_style` |
 | `core/ui/nav.py` | registre sectionné de pages (barre du HAUT) + panneau de contexte de la sidebar | `build_navigation`, `context_panel`, `page_slug` |
+| `core/ui/dates.py` | dates en français, indépendantes de la locale système (les formats `%{x\|…}` de Plotly restent numériques) | `date_fr` |
 | `core/ui/plotly_theme.py` | templates `weather_light`/`weather_dark` + gabarit unique de mise en page des figures | `apply_layout`, `template_name` |
 
 Règles :
@@ -280,7 +281,14 @@ python tools/mesure_rss_dashboards.py neige    # RSS du process : 2 sessions, s�
 étape. La cible Streamlit Cloud (pic < 800 Mio) se juge sous Linux ;
 Windows/macOS donnent un ordre de grandeur. Depuis Windows : conteneur
 `python:3.14-slim` (Podman), dépôt monté en LECTURE SEULE (`-v <repo>:/repo:ro`),
-versions alignées sur le `.venv`, jeton passé par `-e GITHUB_DISPATCH_TOKEN`.
+versions alignées sur le `.venv`. Le jeton passe par l'ENTRÉE STANDARD, jamais
+par `-e` ni dans une image : il resterait en clair dans la configuration du
+conteneur et dans toute image qui en serait tirée.
+
+```
+gh auth token | podman run -i --memory 1g --memory-swap 1g -v <repo>:/repo:ro -w /repo <image> \
+  sh -c 'read -r GITHUB_DISPATCH_TOKEN; export GITHUB_DISPATCH_TOKEN; exec python tools/mesure_rss_dashboards.py neige'
+```
 
 Les références (`tools/golden/*.json`) dépendent du contenu de la base au
 moment de la capture : **capture et check doivent encadrer la modification

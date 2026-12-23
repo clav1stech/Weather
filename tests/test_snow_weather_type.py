@@ -240,6 +240,12 @@ def test_coupe_altitude_utilise_lpn_et_non_iso0_brut():
     assert bool(reference["partiel"])
 
 
+def test_bilan_quotidien_valeur_de_minuit_compte_pour_la_veille():
+    dates = pd.Series(pd.to_datetime(["2027-01-10 23:00", "2027-01-11 00:00",
+                                      "2027-01-11 01:00"]))
+    assert WT.jour_civil(dates).dt.day.tolist() == [10, 10, 11]
+
+
 def test_coupe_hd_est_strictement_limitee_aux_prochaines_48h():
     near = _hd_transition_profile()
     far = near.copy()

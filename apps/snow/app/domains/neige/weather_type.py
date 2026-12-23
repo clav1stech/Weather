@@ -199,6 +199,13 @@ class RegimeMeteo:
     tendance: str | None = None
 
 
+def jour_civil(valid_time):
+    """Jour civil (minuit naïf, heure de Paris) d'une valeur horaire cumulée
+    sur ]t − 1 h, t]. Le décalage d'une heure ne franchit jamais un changement
+    d'heure de travers : ceux-ci tombent à 2-3 h, loin de minuit."""
+    return (pd.to_datetime(valid_time) - pd.Timedelta(hours=1)).dt.normalize()
+
+
 def lpn_from_iso0(iso0_m):
     """Limite pluie-neige estimée, jamais l'iso 0 °C brut."""
     if iso0_m is None or pd.isna(iso0_m):
@@ -363,7 +370,7 @@ def hd_vertical_hourly_profile(hd_df, now=None):
         [hourly["phase"] == "neige", hourly["phase"] == "pluie"],
         [hourly["neige_cm"], hourly["pluie_mm"]], default=0.0)
     hourly["unite"] = np.where(hourly["phase"] == "neige", "cm", "mm")
-    hourly["date"] = pd.to_datetime(hourly["valid_time"]).dt.normalize()
+    hourly["date"] = jour_civil(hourly["valid_time"])
     hourly["lead_h"] = ((hourly["valid_time"] - now)
                         / pd.Timedelta(hours=1)).round(1)
     hourly["source"] = "Maille fine HD"
@@ -463,7 +470,7 @@ def _direct_mf_vertical_hourly_profile(
         return VerticalProfileResult(
             empty, False, f"{label} incomplet aux deux altitudes de référence.")
     hourly = pd.DataFrame(rows)
-    hourly["date"] = pd.to_datetime(hourly["valid_time"]).dt.normalize()
+    hourly["date"] = jour_civil(hourly["valid_time"])
     hourly["lead_h"] = ((hourly["valid_time"] - now)
                         / pd.Timedelta(hours=1)).round(1)
     return VerticalProfileResult(hourly[columns], True)

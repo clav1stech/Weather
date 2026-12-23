@@ -17,6 +17,7 @@ from app.data.runsets import (
     _convergence_runs, convergence_long, main_labels_expected_at)
 from app.ui.theme import _ink, _rgba
 from core.ui.components import empty_state, page_header
+from core.ui.dates import date_fr
 from core.ui.plotly_theme import apply_layout
 
 
@@ -85,7 +86,7 @@ def page_convergence(runs, sig):
 
     def _run_tick(dt):
         u = utc_cycle(dt)
-        s = f"{u:%d %b} {u.hour:02d}Z"
+        s = f"{date_fr(u, '%d %b')} {u.hour:02d}Z"
         return f"<i>{s}*</i>" if dt in imparfaits else s
 
     if imparfaits:
@@ -96,7 +97,7 @@ def page_convergence(runs, sig):
                 extra = [s for s in srcs if s != run_dt]
                 if not extra:
                     continue
-                extra_txt = ", ".join(f"{utc_cycle(s):%d %b} {utc_cycle(s).hour:02d}Z" for s in extra)
+                extra_txt = ", ".join(f"{date_fr(utc_cycle(s), '%d %b')} {utc_cycle(s).hour:02d}Z" for s in extra)
                 notes.append(f"{m} repris par {extra_txt}")
             if run_dt in manquants:
                 notes.append(f"manque {', '.join(manquants[run_dt])}")
@@ -151,7 +152,7 @@ def page_convergence(runs, sig):
     today = pd.Timestamp(datetime.now().date())
     targets = sorted(t for t in long["target"].unique() if t >= today)
     chosen = st.multiselect("Dates cibles", targets, default=targets[:5],
-                            format_func=lambda t: pd.Timestamp(t).strftime("%d %b %Y"),
+                            format_func=lambda t: date_fr(t, "%d %b %Y"),
                             key="conv_targets")
     if chosen:
         palette = ["#E74C3C", "#2980B9", "#27AE60", "#8E44AD", "#E67E22",
@@ -160,7 +161,7 @@ def page_convergence(runs, sig):
         n = len(chosen_sorted)
         ncols = min(3, n)
         nrows = (n + ncols - 1) // ncols
-        titles = [pd.Timestamp(t).strftime("%d %b") for t in chosen_sorted]
+        titles = [date_fr(t, "%d %b") for t in chosen_sorted]
         sub_l = long[long["target"].isin(chosen_sorted)]
         max_lead = float(sub_l["lead"].max())
         ymin, ymax = float(sub_l["p10"].min()), float(sub_l["p90"].max())
@@ -219,7 +220,7 @@ def page_convergence(runs, sig):
         abs_max = max(delta_pivot.abs().max().max(), 0.5)
         heat = go.Figure(data=go.Heatmap(
             z=delta_pivot.values, x=[_run_tick(c) for c in delta_pivot.columns],
-            y=[pd.Timestamp(i).strftime("%d %b") for i in delta_pivot.index],
+            y=[date_fr(i, "%d %b") for i in delta_pivot.index],
             colorscale="RdBu_r", zmid=0, zmin=-abs_max, zmax=abs_max,
             colorbar=dict(title="Révision (°C)"),
             hovertemplate="Run %{x}<br>Cible %{y}<br>Révision : %{z:+.1f} °C<extra></extra>"))

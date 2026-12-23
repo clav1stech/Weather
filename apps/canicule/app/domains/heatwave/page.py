@@ -25,6 +25,7 @@ from app.domains.heatwave.logic import (
     signal_synoptique, tendance_recente)
 from core.ui.components import (empty_state, kpi_card, page_header,
                                 risk_calendar, status_banner)
+from core.ui.dates import date_fr
 
 
 def page_grand_public(runs, sig):
@@ -158,17 +159,17 @@ def page_grand_public(runs, sig):
             statut, niveau = "Risque à surveiller", 2
             detail = (f"Pas de canicule probable (≥ {PROB_CANICULE_QUASI:.0%}) à ce "
                       f"stade, mais le risque monte à {pic_av['prob']:.0%} "
-                      f"le {pic_av['date']:%a %d %b}.")
+                      f"le {date_fr(pic_av['date'], '%a %d %b')}.")
         elif pic_av is not None and pic_av["prob"] >= PROB_RISQUE_MODERE:
             statut, niveau = "Signal faible", 1
             detail = (f"Quelques scénarios voient une canicule (jusqu'à "
-                      f"{pic_av['prob']:.0%} le {pic_av['date']:%a %d %b}) — "
+                      f"{pic_av['prob']:.0%} le {date_fr(pic_av['date'], '%a %d %b')}) — "
                       f"minoritaires, à suivre.")
         elif not chauds.empty:
             statut, niveau = "Chaleur sans canicule", 1
             detail = (f"Pas de canicule en vue, mais de la chaleur notable "
                       f"(≥ {seuil_chaleur:.0f} °C @850) est prévue autour du "
-                      f"{chauds.iloc[0]['date']:%a %d %b}.")
+                      f"{date_fr(chauds.iloc[0]['date'], '%a %d %b')}.")
         else:
             statut, niveau, detail = "Aucune canicule en vue", 0, None
         # 2e carte adaptée au niveau d'alerte : jours à surveiller (risque marqué),
@@ -195,21 +196,21 @@ def page_grand_public(runs, sig):
         if today in high_set:
             ep_cours = episode_chaleur(jours, seuil_chaleur, depuis=today)
             statut, niveau = "Canicule en cours", 3
-            detail = f"Au moins jusqu'au {ep_cours['fin']:%a %d %b}."
+            detail = f"Au moins jusqu'au {date_fr(ep_cours['fin'], '%a %d %b')}."
         else:
             prochaine = next((d for d in high_dates if d > today), high_dates[0])
-            statut, niveau = f"Prochaine canicule : {prochaine:%a %d %b}", 2
+            statut, niveau = f"Prochaine canicule : {date_fr(prochaine, '%a %d %b')}", 2
             detail = None
         ep = episode_chaleur(jours, seuil_chaleur)
         if ep["jours_creux"]:
-            aide = (f"Du {ep['debut']:%a %d %b} au {ep['fin']:%a %d %b} : "
+            aide = (f"Du {date_fr(ep['debut'], '%a %d %b')} au {date_fr(ep['fin'], '%a %d %b')} : "
                     f"{ep['jours_canicule']} jour{'s' if ep['jours_canicule'] > 1 else ''} "
                     f"de canicule probable (≥ {PROB_CANICULE_QUASI:.0%}) et "
                     f"{ep['jours_creux']} jour{'s' if ep['jours_creux'] > 1 else ''} "
                     f"de creux — probabilité moindre mais chaleur notable maintenue "
                     f"(≥ {seuil_chaleur:.0f} °C @850) : l'épisode ne s'interrompt pas.")
         else:
-            aide = (f"Du {ep['debut']:%a %d %b} au {ep['fin']:%a %d %b}, "
+            aide = (f"Du {date_fr(ep['debut'], '%a %d %b')} au {date_fr(ep['fin'], '%a %d %b')}, "
                     f"jours consécutifs de canicule probable "
                     f"(≥ {PROB_CANICULE_QUASI:.0%}).")
         carte2 = dict(label="Durée de l'épisode",
@@ -219,7 +220,7 @@ def page_grand_public(runs, sig):
     c1, c2 = st.columns(2)
     kpi_card(carte2.pop("label"), carte2.pop("valeur"), into=c1, **carte2)
     kpi_card("Pic de risque", f"{pic['prob'] * 100:.0f} %", into=c2,
-             sub=f"{pic['date']:%a %d %b} · médiane {pic['Médiane']:.1f} °C")
+             sub=f"{date_fr(pic['date'], '%a %d %b')} · médiane {pic['Médiane']:.1f} °C")
 
     # ── Contexte atmosphérique (Z500) — appui discret du message T850 ─────────
     # Signal qualitatif uniquement : la valeur brute du géopotentiel ne parle
@@ -324,12 +325,12 @@ def page_grand_public(runs, sig):
             prob = r.get("prob")
             if pd.notna(prob) and prob >= 0.15 and r["Médiane"] < seuil_canicule:
                 sur10 = max(1, round(prob * 10))
-                chauds.append((prob, f"**{r['date']:%a %d %b}** : la médiane reste sous le "
+                chauds.append((prob, f"**{date_fr(r['date'], '%a %d %b')}** : la médiane reste sous le "
                                      f"seuil canicule, mais **{sur10} scénario{'s' if sur10 > 1 else ''} "
                                      f"sur 10 le dépasse{'nt' if sur10 > 1 else ''}** — "
                                      f"le risque n'est pas écarté."))
             elif down - up >= 1.5 and r["Médiane"] >= seuil_chaleur:
-                froids.append((down - up, f"**{r['date']:%a %d %b}** : la médiane est élevée, "
+                froids.append((down - up, f"**{date_fr(r['date'], '%a %d %b')}** : la médiane est élevée, "
                                           f"mais une partie des scénarios reste bien plus "
                                           f"fraîche — la chaleur n'est pas encore acquise."))
         notes = ([n for _, n in sorted(chauds, reverse=True)[:2]]

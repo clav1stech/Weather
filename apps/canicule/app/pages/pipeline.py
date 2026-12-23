@@ -30,6 +30,7 @@ from app.data.presence import legacy_signature
 from app.runtime import IS_LOCAL
 from app.services import github_dispatch, pipeline_auth
 from core.ui.components import empty_state, page_header, table_style
+from core.ui.dates import date_fr
 from core.ui.pipeline import (
     execute as _core_execute,
     render_execution_results,
@@ -227,7 +228,7 @@ def _render_cross_check():
         latest_check = log["checked_at"].max()
         latest = log[log["checked_at"] == latest_check]
         st.caption(f"Dernier contrôle : **{latest_check:%d/%m/%Y %Hh%M}** UTC · "
-                  f"run **{pd.Timestamp(latest['run_date'].iloc[0]):%d %b %Hh}** UTC")
+                  f"run **{date_fr(latest['run_date'].iloc[0], '%d %b %Hh')}** UTC")
         summary = latest.groupby(["model", "metric"]).agg(
             n=("diff", "size"), mean_abs=("diff", lambda s: s.abs().mean()),
             max_abs=("diff", lambda s: s.abs().max()), n_flag=("flag", "sum")).reset_index()

@@ -21,6 +21,7 @@ from app.stats.ensemble import daily_risk, multimodel_cutoff, super_ensemble, va
 from app.ui.charts import fan_chart, models_median_chart, z500_median_chart
 from app.ui.components import _kpi_card, complete_runs_caption
 from core.ui.components import page_header
+from core.ui.dates import date_fr
 
 
 def page_overview(runs, sig):
@@ -104,7 +105,7 @@ def page_overview(runs, sig):
     else:
         t_lim = over.iloc[0]["valid_time"]
         conf_txt = f"J+{max((t_lim - ref_now) / pd.Timedelta(days=1), 0):.0f}"
-        conf_sub = (f"spread > {C.KPI_SPREAD_CONF_MAX_C:.0f} °C dès {t_lim:%a %d %b} · "
+        conf_sub = (f"spread > {C.KPI_SPREAD_CONF_MAX_C:.0f} °C dès {date_fr(t_lim, '%a %d %b')} · "
                     f"au pic {peak['Spread']:.1f} °C")
 
     # Jours à risque = probabilité × sévérité (cf. daily_risk / seuils KPI_RISK_*) :
@@ -118,13 +119,13 @@ def page_overview(runs, sig):
         if flag.empty:
             worst = risk.loc[risk["exces"].idxmax()]
             risk_txt = "0 j"
-            risk_sub = (f"max : {worst['date']:%a %d %b} · P {worst['prob']:.0%} · "
+            risk_sub = (f"max : {date_fr(worst['date'], '%a %d %b')} · P {worst['prob']:.0%} · "
                         f"+{worst['exces']:.1f} °C attendu")
         else:
             f0 = flag.iloc[0]
             sev = f0["exces"] / f0["prob"] if f0["prob"] > 0 else 0.0
             risk_txt = f"{len(flag)} j"
-            risk_sub = (f"1er : {f0['date']:%a %d %b} · P {f0['prob']:.0%} · "
+            risk_sub = (f"1er : {date_fr(f0['date'], '%a %d %b')} · P {f0['prob']:.0%} · "
                         f"+{sev:.1f} °C si dépassé")
 
     # Anomalie moyenne de la médiane vs la normale cosinus sur la fenêtre courte :
@@ -138,12 +139,12 @@ def page_overview(runs, sig):
     _kpi_card("Prochaine échéance (médiane)", f"{first['Médiane']:.1f} °C",
               "Scénario central pour la première échéance à venir",
               value_point=first["Médiane"], valid_time=first["valid_time"],
-              sub=f"{first['valid_time']:%a %d %b %Hh}", into=r1c1)
+              sub=date_fr(first['valid_time'], '%a %d %b %Hh'), into=r1c1)
     _kpi_card("Pic de chaleur (médiane)", f"{peak['Médiane']:.1f} °C",
               "Maximum du scénario central ; P90 = scénario chaud "
               "plausible à la même échéance",
               value_point=peak["Médiane"], valid_time=peak["valid_time"],
-              sub=f"{peak['valid_time']:%a %d %b %Hh} · P90 {peak['P90']:.1f} °C",
+              sub=f"{date_fr(peak['valid_time'], '%a %d %b %Hh')} · P90 {peak['P90']:.1f} °C",
               into=r1c2)
     _kpi_card("Tendance vs runs précédents", delta_txt,
               "Δ moyen de la médiane du super-ensemble vs le run "

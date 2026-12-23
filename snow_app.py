@@ -26,9 +26,11 @@ import sys
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _ROOT)
 
+import pandas as pd
 import streamlit as st
 
-from apps.snow.app.data.db import db_signature, list_runs
+from apps.snow import snow_config as SC
+from apps.snow.app.data.db import db_signature, list_runs, utc_cycle
 from apps.snow.app.data.runsets import latest_refresh_status
 from apps.snow.app.data.store import vider_cache_magasin
 from apps.snow.app.domains import DOMAIN_PAGES
@@ -95,9 +97,13 @@ def _panneau_contexte(runs, sig):
     if not runs.empty:
         lignes.append(("Dernière prévision", runs.iloc[0]["label"]))
         _, complete, missing = latest_refresh_status(runs, sig)
-        badges.append(badge_html("Tous les modèles attendus", niveau="ok")
-                      if complete else
-                      badge_html(f"Manque : {', '.join(missing)}", niveau="warn"))
+        age = pd.Timestamp.now(tz="UTC") - utc_cycle(runs.iloc[0]["run_date"])
+        if age > pd.Timedelta(hours=SC.PEREMPTION_ENS_H):
+            badges.append(badge_html("Prévision périmée", niveau="warn"))
+        elif complete:
+            badges.append(badge_html("Tous les modèles attendus", niveau="ok"))
+        if not complete:
+            badges.append(badge_html(f"Manque : {', '.join(missing)}", niveau="warn"))
     context_panel(titre="État des données", lignes=lignes, badges_html=badges,
                   bouton="Rafraîchir", on_click=_vider_les_caches,
                   pied=_SOURCES)

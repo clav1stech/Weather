@@ -47,7 +47,7 @@ python3 run_dual.py
 
 > Parquets dans `apps/snow/data/`, jamais dans `data/` (réservé canicule/Paris).
 > En production, tout passe par `run_forecast.yml` (jobs `fetch-snow` toutes les 2 h,
-> `fetch-snow-obs` horaire, `rollover-snow` hebdomadaire).
+> `fetch-snow-obs` horaire).
 
 ```sh
 # Flux ensemble (membres + mean/spread Open-Meteo) → apps/snow/data/db_megeve.parquet
@@ -67,24 +67,16 @@ python3 apps/snow/pipeline/fetch_observations.py --list-stations
 
 ---
 
-## Archivage hot/cold (rollover)
+## Archivage hot/cold (rollover) — OBSOLÈTE
 
-> Mécanique `core/pipeline/hot_cold.py` : sauvegardes datées `.bak`, vérification
-> stricte de non-perte avant toute écriture, idempotent. Détail : `CLAUDE.md` et
-> `docs/DESIGN_archivage_pipeline.md`.
+> Sans objet depuis que les données vivent dans le magasin externe, partitionné par
+> mois : ces scripts n'agiraient que sur les copies gelées de git. Ne pas lancer
+> d'écriture réelle. Détail : `CLAUDE.md`.
 
 ```sh
-# Neige (ACTIF, fenêtre 45 j) — bascule le plus ancien des 3 parquets vers *_archive
-python3 apps/snow/pipeline/rollover.py --dry-run   # rapport sans aucune écriture
-python3 apps/snow/pipeline/rollover.py             # exécution réelle
-
-# Canicule (PRÉPARÉ, NON déclenché) — analyse chiffrée sur une COPIE de la base
-python3 tools/archive_hot_cold_dry_run.py [--retention-days 35]
-
-# Canicule — script d'activation : dry-run par défaut ; --execute REFUSÉ hors de main
-# (procédure post-merge complète : docs/DESIGN_archivage_pipeline.md §7)
+# Rapports seuls, sans aucune écriture dans les parquets du dépôt
+python3 apps/snow/pipeline/rollover.py --dry-run
 python3 tools/rollover_canicule.py
-python3 tools/rollover_canicule.py --execute
 ```
 
 ---
@@ -104,8 +96,8 @@ python3 tests/test_hot_cold.py
 
 ## Non-régression (obligatoire pour tout refactor dashboard)
 
-Deux harnais **en lecture seule** sur les données (dashboard **canicule** — la
-non-régression neige passe par `tests/`). Protocole : `capture` **AVANT**
+Deux harnais **en lecture seule** sur les données : calculs (canicule seul) et rendu
+des pages (canicule, et neige avec l'argument `neige`). Protocole : `capture` **AVANT**
 modification, puis `check` **APRÈS** → 100 % identique attendu (mêmes données, même
 heure pleine ; références non versionnées).
 
@@ -118,6 +110,10 @@ python3 tools/check_non_regression.py check      # 'check' est le mode par défa
 # Rendu des pages (AppTest, sans navigateur) — même protocole
 python3 tools/ui_snapshot.py capture
 python3 tools/ui_snapshot.py check
+
+# Idem pour le dashboard neige, si le chantier y touche
+python3 tools/ui_snapshot.py capture neige
+python3 tools/ui_snapshot.py check neige
 ```
 
 ---

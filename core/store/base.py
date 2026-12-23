@@ -40,7 +40,7 @@ class DataStore(Protocol):
         FileNotFoundError."""
         ...
 
-    def upload(self, name: str, src: str) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
         """Publie le fichier local `src` sous le nom d'asset `name`, en
         REMPLAÇANT un asset homonyme s'il existe (sémantique --clobber)."""
         ...

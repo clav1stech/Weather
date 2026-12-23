@@ -1,13 +1,9 @@
 # Design — Archivage hot/cold de la base (croissance illimitée)
 
-> **Statut : mécanique implémentée dans `core/pipeline/hot_cold.py` (2026-07),
-> ACTIVE côté neige uniquement** (`apps/snow/pipeline/rollover.py`, job CI hebdo
-> `rollover-snow`). **Côté canicule : toujours NON activée** — analyse sur copie
-> via `tools/archive_hot_cold_dry_run.py` ; la bascule réelle (chemins config,
-> `load_db_full`, job CI, migration one-off) reste conditionnée à la validation
-> explicite de l'utilisateur, conformément au §6. Rédigé lors du chantier perf
-> v2.5 (index+cache dashboard) qui a traité le point CPU mais **pas** la
-> croissance mémoire — c'est l'objet de ce document.
+> **Statut : OBSOLÈTE, ne pas activer.** Les données des deux apps vivent dans le
+> magasin externe, partitionné par mois (`docs/DESIGN_sortie_git.md` §5) : un mois
+> clos n'y est plus réécrit, et un rollover n'agirait que sur les copies gelées de
+> git. Document conservé pour mémoire.
 
 ## 1. Problème
 
@@ -108,7 +104,7 @@ ingérable même en hot/cold.
 2. Chantier dédié (branche, bump Y) : migration one-off + `load_db_full` + job rollover,
    chacun sous double non-régression (calculs + rendu) et sauvegardes datées.
 
-## 7. Activation canicule — procédure post-merge (préparée, NON déclenchée)
+## 7. Activation canicule — procédure ABANDONNÉE, ne pas exécuter
 
 Code prêt (branche dev/snow, 2026-07) : `config.DB_ARCHIVE_PATH` +
 `config.HOT_RETENTION_DAYS = 35` ; `load_db` concatène archive + hot dès que

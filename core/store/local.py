@@ -35,7 +35,7 @@ class LocalDirStore:
                 h.update(chunk)
         return h.hexdigest()[:16]
 
-    def list(self, prefix: str = "") -> list[Asset]:
+    def list(self, prefix: str = "", strict: bool = False) -> list[Asset]:
         out = []
         for name in sorted(os.listdir(self.root)):
             if not name.startswith(prefix):
@@ -52,10 +52,12 @@ class LocalDirStore:
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
         shutil.copy2(src, dest)
 
-    def upload(self, name: str, src: str) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
         # .tmp adjacent puis os.replace : remplacement atomique, jamais d'asset
         # à moitié écrit (même invariant que core/io/atomic.py).
         dst = self._path(name)
+        if not overwrite and os.path.exists(dst):
+            raise FileExistsError(f"Asset déjà présent : {name}")
         tmp = dst + ".tmp"
         shutil.copy2(src, tmp)
         os.replace(tmp, dst)

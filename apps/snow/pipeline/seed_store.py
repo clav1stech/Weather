@@ -8,8 +8,8 @@ action d'écriture = upload d'assets). Prouve avant de rendre la main que
 `concat(assets ré-téléchargés) == parquet original` (mêmes lignes) — sinon
 échec explicite, on ne se fie jamais à un amorçage non vérifié.
 
-Idempotent : rejouable pour resynchroniser le magasin sur l'état local (le
-miroir incrémental des pipelines ne rattrape jamais un retard accumulé).
+Refuse tout flux déjà présent dans le magasin : la copie locale, gelée, peut
+être plus ancienne et écraserait l'historique.
 
 Usage :
     python apps/snow/pipeline/seed_store.py --dry-run   # découpage seul
@@ -50,6 +50,11 @@ def seed_one(store, db_path, time_col, dry_run):
         print(f"    {partition_name(prefix, key)} : {len(parts[key]):,} lignes")
     if dry_run:
         return True
+    if any((parse_partition_name(a.name) or (None,))[0] == prefix
+           for a in store.list(prefix, strict=True)):
+        print(f"    ❌ REFUSÉ : le magasin porte déjà des partitions {prefix}, "
+              "aucune écriture (une copie locale peut être plus ancienne).")
+        return False
 
     with tempfile.TemporaryDirectory() as tmp:
         for key in sorted(parts):
@@ -57,7 +62,8 @@ def seed_one(store, db_path, time_col, dry_run):
             local = os.path.join(tmp, name)
             parts[key].to_parquet(local, index=False)
             print(f"    ↑ upload {name}…")
-            store.upload(name, local)
+            # Second verrou : partition apparue depuis la consultation.
+            store.upload(name, local, overwrite=False)
 
     frames = []
     with tempfile.TemporaryDirectory() as tmp:

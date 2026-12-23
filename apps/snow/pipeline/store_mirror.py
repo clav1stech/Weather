@@ -78,7 +78,7 @@ def load_existing(db_path, schema, fallback):
             raise RuntimeError(
                 f"magasin sans partition pour {prefix} alors que le parquet "
                 f"local en porte : listing suspect, collecte interrompue "
-                f"(resynchronisation via apps/snow/pipeline/seed_store.py)")
+                f"(vérifier l'accès au magasin ; ne pas réamorcer)")
         return pd.DataFrame(columns=schema)
     return _align(df, schema)
 
@@ -117,7 +117,7 @@ def load_existing_window(db_path, schema, fallback, *, time_col, from_month,
         raise RuntimeError(
             f"magasin sans partition pour {prefix} alors que le parquet "
             f"local en porte : listing suspect, collecte interrompue "
-            f"(resynchronisation via apps/snow/pipeline/seed_store.py)")
+            f"(vérifier l'accès au magasin ; ne pas réamorcer)")
     if df.empty:
         return pd.DataFrame(columns=schema), from_month
     return _align(df, schema), from_month

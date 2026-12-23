@@ -102,7 +102,7 @@ class GitHubReleaseHttpStore:
                     f.write(chunk)
             os.replace(tmp, dest)  # remplacement atomique, jamais de fichier partiel
 
-    def upload(self, name: str, src: str) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
         raise NotImplementedError(
             "GitHubReleaseHttpStore est en lecture seule (écriture via gh, "
             "core/store/github.py, côté pipeline).")

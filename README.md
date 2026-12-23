@@ -42,10 +42,8 @@ Chaque run couvre un horizon de 16 jours en résolution horaire.
 - **Dashboard** (`streamlit run snow_app.py`) : vue d'ensemble neige
   (KPI « jour à neige », limite pluie-neige, masse d'air), Observations,
   exploration de run et convergence.
-- **Archivage hot/cold** : un rollover hebdomadaire borne la croissance des
-  parquets neige (fenêtre 45 j, archives `*_archive.parquet`) — mécanique
-  mutualisée `core/pipeline/hot_cold.py`, préparée côté canicule mais non
-  activée.
+- **Archivage** : assuré par le magasin externe, partitionné par mois (un mois
+  clos n'est plus réécrit). L'ancien rollover hot/cold est obsolète.
 
 ## Installation
 
@@ -77,10 +75,9 @@ python run_dual.py               # orchestrateur manuel (bouton dashboard)
 ```
 
 En production, `.github/workflows/run_forecast.yml` automatise tous les
-flux : fetch API canicule toutes les 2 h, scrape + contrôle croisé aux
-créneaux réels 0Z/12Z de Météociel, flux annexes (Tx/Tn HD, observations,
-vintages), pipeline neige (2 h), observations Alpes du Nord (horaire) et
-rollover hot/cold neige (hebdomadaire). Mémo complet des commandes (dont
+flux : fetch API canicule toutes les 2 h, flux annexes (Tx/Tn HD, observations,
+vintages), pipeline neige (2 h) et observations Alpes du Nord (horaire). Le
+scrape Météociel et son contrôle croisé se lancent à la main. Mémo complet des commandes (dont
 celles du pipeline neige) : [`docs/COMMANDES.md`](docs/COMMANDES.md).
 
 ## Structure du projet

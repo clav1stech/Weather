@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Rafraîchit la donnée locale depuis origin/main pendant un chantier en branche,
-# SANS risque de la committer : chaque parquet suivi (data/, apps/snow/data/) sur origin/main est
-# écrasé localement par sa version main puis marqué skip-worktree (invisible
-# pour git status / git add). Raison d'être : les jobs CI ne poussent que sur
-# main ; une branche de travail ne doit JAMAIS committer de modification de ces
-# parquets (binaires : conflit non auto-résoluble au merge, cf. CLAUDE.md
-# § Travail en branche). Un NOUVEAU parquet introduit par une branche n'est pas
-# concerné (absent d'origin/main) — l'ajouter ici après son merge sur main.
+# Restaure les parquets suivis (data/, apps/snow/data/) depuis origin/main et les
+# marque skip-worktree (invisibles pour git status / git add).
+# Ce sont des copies GELÉES (repli local) : pour une donnée fraîche, lire le
+# magasin externe (WEATHER_STORE=1, cf. CLAUDE.md § Magasin de données externe).
+# Une branche de travail ne doit JAMAIS committer de modification de ces parquets
+# (binaires : conflit non auto-résoluble au merge).
 # Usage : bash tools/refresh_data_from_main.sh  (depuis la racine du dépôt)
 # Annulation : git update-index --no-skip-worktree data/<fichier>.parquet
 set -euo pipefail

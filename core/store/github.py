@@ -60,12 +60,15 @@ class GitHubReleaseStore:
         ], capture=False)
 
     # ------------------------------------------------------------- DataStore
-    def list(self, prefix: str = "") -> list[Asset]:
+    def list(self, prefix: str = "", strict: bool = False) -> list[Asset]:
         """Assets du release filtrés par préfixe. Release absent → liste vide
-        (flux pas encore amorcé, jamais une erreur)."""
+        (flux pas encore amorcé, jamais une erreur). `strict` : lève si la
+        consultation échoue pour une autre raison (réseau, droits)."""
         try:
             out = self._run(["release", "view", self.tag, "--json", "assets"])
-        except subprocess.CalledProcessError:
+        except subprocess.CalledProcessError as e:
+            if strict and "release not found" not in (e.stderr or ""):
+                raise RuntimeError(f"magasin injoignable : {e.stderr}") from e
             return []
         assets = json.loads(out or "{}").get("assets", []) or []
         res = []
@@ -88,15 +91,17 @@ class GitHubReleaseStore:
             raise FileNotFoundError(
                 f"Asset introuvable sur le release {self.tag} : {name}") from e
 
-    def upload(self, name: str, src: str) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
         """`gh` nomme l'asset d'après le basename du fichier téléversé : on
         téléverse donc une copie temporaire nommée exactement `name`.
-        --clobber remplace un asset homonyme en place."""
+        --clobber remplace un asset homonyme en place ; sans lui
+        (overwrite=False), `gh` échoue si l'asset existe."""
         self.ensure_release()
         with tempfile.TemporaryDirectory() as tmp:
             staged = os.path.join(tmp, name)
             shutil.copy2(src, staged)
-            self._run(["release", "upload", self.tag, staged, "--clobber"],
+            clobber = ["--clobber"] if overwrite else []
+            self._run(["release", "upload", self.tag, staged, *clobber],
                       capture=False)
 
     def delete(self, name: str) -> None:

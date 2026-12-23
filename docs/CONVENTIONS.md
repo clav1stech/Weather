@@ -4,7 +4,7 @@ Règles courtes pour toute contribution (humaine ou IA). Les invariants métier
 sont dans `CLAUDE.md`, la carte des modules dans `docs/CODEMAP.md`.
 
 ## Langue & style
-- Docstrings et commentaires en **français**, denses : le *pourquoi* (pièges,
+- Docstrings et commentaires en **français**, commentaires d'une ligne : le *pourquoi* (pièges,
   invariants), pas la genèse (« corrigé suite à… » interdit).
 - Noms de modules/fonctions en anglais ou français existant — suivre le module
   touché ; ne pas renommer sans nécessité (les noms sont le contrat des harnais
@@ -42,7 +42,8 @@ sont dans `CLAUDE.md`, la carte des modules dans `docs/CODEMAP.md`.
   (`meteo_app.py`, harnais `core/testing/`, `tests/`).
 - Sens unique : `core` ← `runtime` ← `data/db` ← `stats` ← `data/runsets` ←
   {`ui`, `pages`, `domains`}. Jamais de `pages` → `pages`, `domains` → `domains`,
-  ni `stats` → `data`. `core/` n'importe JAMAIS `config` ni `app.*` ; le
+  ni `stats` → `data` (`data/db` compris : les statistiques reçoivent leurs
+  données en paramètres). `core/` n'importe JAMAIS `config` ni `app.*` ; le
   pipeline racine n'importe jamais `core/`.
 - Aucune nouvelle dépendance externe sans justification forte.
 - Le dashboard n'importe du pipeline que `Forecast.persist`/`load_existing`,
@@ -79,11 +80,12 @@ sont dans `CLAUDE.md`, la carte des modules dans `docs/CODEMAP.md`.
   `functools.partial` sur chaque `st.Page`.
 
 ## Streamlit & cache
-- Fonctions coûteuses : `@st.cache_data(show_spinner=False)` avec la
-  signature de fichier en 1er argument `_sig` (cf. `db_signature`,
-  `legacy_signature`) — jamais de cache sans clé d'invalidation.
-- `st.set_page_config` : uniquement dans `meteo_app.py`, avant tout autre
-  appel Streamlit. Aucun module de `app/` n'exécute d'appel Streamlit à
+- Fonctions coûteuses : `@st.cache_data(show_spinner=False)`, ou
+  `@st.cache_resource` pour les bases volumineuses partagées en lecture seule,
+  avec la signature de fichier en argument `sig` (cf. `db_signature`) — jamais
+  `_sig`, que Streamlit exclut de la clé, ni de cache sans clé d'invalidation.
+- `st.set_page_config` : uniquement dans les points d'entrée (`meteo_app.py`,
+  `snow_app.py`), avant tout autre appel Streamlit. Aucun module de `app/` n'exécute d'appel Streamlit à
   l'import (décorateurs exceptés).
 - Affichage en heure de Paris ; stockage UTC tz-naïf ; cycles via `utc_cycle`.
 
@@ -96,10 +98,12 @@ sont dans `CLAUDE.md`, la carte des modules dans `docs/CODEMAP.md`.
 
 ## Non-régression (obligatoire pour tout refactor / factorisation)
 1. `python tools/check_non_regression.py capture` puis
-   `python tools/ui_snapshot.py capture` (et `… capture neige` si le chantier
-   touche le dashboard neige) AVANT de toucher au code ;
+   `python tools/ui_snapshot.py capture` (et `python tools/ui_snapshot.py
+   capture neige` si le chantier touche le dashboard neige) AVANT de toucher
+   au code ;
 2. modifier ;
-3. les deux `… check` doivent être 100 % verts APRÈS (mêmes données, même
+3. APRÈS, le `check` de chaque référence capturée (`python tools/ui_snapshot.py
+   check neige` compris) doit être 100 % vert (mêmes données, même
    heure « pleine »). Un changement de comportement VOULU se justifie dans le
    message de PR/commit, puis on re-capture.
 

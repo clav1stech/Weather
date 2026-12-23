@@ -307,6 +307,87 @@ def test_http_is_read_only():
         raise AssertionError("l'écriture doit lever NotImplementedError")
 
 
+# --------------------------------------------------------------- verrou d'amorçage
+def test_seed_never_overwrites_existing_partitions():
+    from apps.snow.pipeline import seed_store as snow_seed
+    from tools import seed_store as canicule_seed
+
+    class ListeMuette(LocalDirStore):
+        """Magasin peuplé dont le listing ne montre rien."""
+        def list(self, prefix="", strict=False):
+            return []
+
+    for seed in (canicule_seed, snow_seed):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, root = os.path.join(tmp, "flux.parquet"), os.path.join(tmp, "s")
+            _df(["2026-07-01"], [1]).to_parquet(db, index=False)
+            assert seed.seed_one(LocalDirStore(root), db, "run_date", False)
+            asset = os.path.join(root, "flux_2026-07.parquet")
+            avant = open(asset, "rb").read()
+
+            _df(["2026-07-01"], [2]).to_parquet(db, index=False)
+            assert not seed.seed_one(LocalDirStore(root), db, "run_date", False)
+            try:
+                seed.seed_one(ListeMuette(root), db, "run_date", False)
+            except FileExistsError:
+                pass
+            else:
+                raise AssertionError("l'envoi doit refuser l'écrasement")
+            assert open(asset, "rb").read() == avant
+
+            # Mois absent du magasin : aucun homonyme, le flux reste refusé.
+            _df(["2026-06-01"], [3]).to_parquet(db, index=False)
+            assert not seed.seed_one(LocalDirStore(root), db, "run_date", False)
+            assert os.listdir(root) == ["flux_2026-07.parquet"]
+
+
+def test_seed_aborts_when_github_listing_fails():
+    from apps.snow.pipeline import seed_store as snow_seed
+    from tools import seed_store as canicule_seed
+
+    def panne(args, capture=True):
+        appels.append(args)
+        raise subprocess.CalledProcessError(1, ["gh"], stderr="proxyconnect tcp")
+
+    for seed in (canicule_seed, snow_seed):
+        store, appels = GitHubReleaseStore("o/r"), []
+        store._run = panne
+        assert store.list() == []  # lecture ordinaire inchangée
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "flux.parquet")
+            _df(["2026-06-01"]).to_parquet(db, index=False)
+            try:
+                seed.seed_one(store, db, "run_date", False)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("une consultation en échec doit lever")
+        assert all(a[1] == "view" for a in appels)  # aucun envoi tenté
+
+
+def test_github_strict_list_accepts_absent_release():
+    store = GitHubReleaseStore("o/r")
+
+    def absent(args, capture=True):
+        raise subprocess.CalledProcessError(1, ["gh"], stderr="release not found\n")
+    store._run = absent
+    assert store.list(strict=True) == []
+
+
+def test_github_upload_without_overwrite_omits_clobber():
+    store, appels = GitHubReleaseStore("o/r"), []
+    store._run = lambda args, capture=True: appels.append(args) or ""
+    with tempfile.NamedTemporaryFile(delete=False) as f:
+        pass
+    try:
+        store.upload("x_2026-07.parquet", f.name, overwrite=False)
+        assert "--clobber" not in appels[-1]
+        store.upload("x_2026-07.parquet", f.name)
+        assert "--clobber" in appels[-1]
+    finally:
+        os.remove(f.name)
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

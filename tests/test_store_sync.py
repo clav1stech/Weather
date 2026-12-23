@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 import pandas as pd
+import pytest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
@@ -133,9 +134,9 @@ def test_mirror_uploads_only_changed_month():
         assert same_rows(_read_store(store), grown)
 
 
-def test_mirror_never_raises_on_store_failure():
-    """Best-effort : un magasin en panne ne doit JAMAIS faire échouer le
-    pipeline appelant — le flux repart du magasin au poll suivant."""
+def test_mirror_raises_on_store_failure():
+    """Un magasin en panne fait échouer le pipeline appelant : un succès
+    masquerait une collecte perdue."""
     class Broken:
         def list(self, prefix=""):
             raise RuntimeError("magasin injoignable")
@@ -149,11 +150,9 @@ def test_mirror_never_raises_on_store_failure():
         def delete(self, name):
             raise RuntimeError("magasin injoignable")
 
-    msgs = []
-    done = mirror_to_store(Broken(), pd.DataFrame(), _df(["2026-07-01"], [1]),
-                           DB, "run_date", log=msgs.append)
-    assert done == []
-    assert any("miroir store échoué" in m for m in msgs)
+    with pytest.raises(RuntimeError, match="injoignable"):
+        mirror_to_store(Broken(), pd.DataFrame(), _df(["2026-07-01"], [1]),
+                        DB, "run_date", log=lambda *_: None)
 
 
 def test_prefix_isolation():

@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.19] - 2026-12-24
+Pipeline neige : alerte sur collecte en retard, échec d'écriture du magasin bloquant.
+
+Un job séparé ouvre une issue quand un flux neige n'a rien écrit dans le magasin
+depuis 36 h. Un échec d'écriture du magasin fait désormais échouer le script du
+flux au lieu d'être seulement journalisé.
+
 ## [3.1.18] - 2026-12-23
 Pipeline : fin du scrape legacy et du contrôle croisé automatiques.
 

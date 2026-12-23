@@ -362,6 +362,47 @@ jobs:
         run: |
           python apps/snow/pipeline/fetch_observations.py
 
+  check-snow-freshness:
+    # SENTINELLE du magasin neige, séparée de fetch-snow : un runner tué ou un
+    # job resté vert sur un échec partiel ne signalent rien d'eux-mêmes. Flux
+    # sans écriture depuis 36 h → une issue, unique tant qu'elle reste ouverte.
+    # 36 h : au-delà des 28 h d'écart observées entre deux succès (crons sautés),
+    # en deçà des ~3 j de rétention des membres. PE-ARPEGE n'est pas surveillé :
+    # aucune partition n'existe tant que son quota Météo-France bloque.
+    if: |
+      (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'snow-obs' || github.event.inputs.target == 'all')) ||
+      github.event.schedule == '30 * * * *'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check Snow Store Freshness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          limite=$(date -u -d '36 hours ago' +%s)
+          assets=$(gh release view data-store --json assets -q '.assets[] | "\(.name) \(.updatedAt)"')
+          retards=""
+          for flux in db_megeve db_megeve_hd db_megeve_mf_local db_obs_alpes; do
+            vu=$(echo "$assets" | awk -v p="^${flux}_[0-9][0-9][0-9][0-9]-[0-9][0-9][.]parquet$" '$1 ~ p {print $2}' | sort | tail -n 1)
+            if [ -z "$vu" ] || [ "$(date -d "$vu" +%s)" -lt "$limite" ]; then
+              retards+="- $flux : dernière écriture ${vu:-introuvable}"$'\n'
+            fi
+          done
+          [ -z "$retards" ] && exit 0
+
+          echo "::warning title=Collecte neige en retard::$(echo "$retards" | tr '\n' ' ')"
+          titre="Neige · Collecte en retard (sentinelle)"
+          ouvertes=$(gh issue list --state open --limit 200 --json title -q "[.[] | select(.title == \"$titre\")] | length")
+          [ "$ouvertes" != "0" ] && exit 0
+          gh issue create --title "$titre" --assignee "$GITHUB_REPOSITORY_OWNER" --body "$(printf '%s\n' \
+            "Aucune écriture dans le magasin depuis plus de 36 h :" "" "$retards" \
+            "Voir les journaux des jobs fetch-snow et fetch-snow-obs." \
+            "Les membres d'ensemble ne restent à l'API que ~3 jours." \
+            "Fermer cette issue après réparation : tant qu'elle est ouverte, aucune nouvelle alerte.")"
+
   rollover-canicule:
     # Rollover HOT/COLD de la base canicule (tools/rollover_canicule.py,
     # mécanique core/pipeline/hot_cold.py) — DÉSACTIVÉ EN AUTOMATIQUE :

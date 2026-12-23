@@ -123,11 +123,9 @@ def test_mirror_refuses_month_not_fully_loaded():
         before = {a.name: a.etag for a in store.list(PREFIX)}
         extrait = base[base["run_date"] >= "2026-07-01"]
         combined = pd.concat([extrait, _run("AIFS", "2026-08-02")])
-        msgs = []
-        done = mirror_to_store(store, base, combined, DB, "run_date",
-                               log=msgs.append, writable_from="2026-08")
-        assert done == []
-        assert any("non chargé" in m for m in msgs)
+        with pytest.raises(RuntimeError, match="non chargé"):
+            mirror_to_store(store, base, combined, DB, "run_date",
+                            writable_from="2026-08", **QUIET)
         assert {a.name: a.etag for a in store.list(PREFIX)} == before
 
 

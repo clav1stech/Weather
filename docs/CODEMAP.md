@@ -29,7 +29,7 @@ sous-systèmes indépendants, reliés uniquement par `config.py` et le parquet :
 │ Forecast_legacy.py     scrape Météociel → legacy/*.xlsx (0Z/12Z)       │
 │ validate_cross_pipeline.py   contrôle croisé OM ↔ legacy               │
 │ run_dual.py            orchestrateur manuel (bouton dashboard)         │
-│ .github/workflows/run_forecast.yml   cron 2h (API) + 0Z/12Z (legacy)   │
+│ .github/workflows/run_forecast.yml   cron 2h (API) ; legacy manuel       │
 │                        + cron horaire (observations MF)                │
 └─────────────────────────────────────────────────────────────────────────┘
                     │ écrit                         ▲ lit (lecture seule)

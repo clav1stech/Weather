@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from apps.snow import snow_config as SC
-from ..data.db import members_db, run_label_text
+from ..data.db import run_label_text, run_slice
 from ..data.runsets import latest_complete_run_sub, latest_run_sub, previous_runs_sub
 from ..domains.neige import logic
 from ..domains.neige.charts import fan_chart, medians_chart
@@ -42,8 +42,7 @@ def _run_pool(sig, runs, choice):
     if choice == "Dernier run à horizon plein":
         return latest_complete_run_sub(sig)[0]
     run_date = runs.loc[runs["label"] == choice, "run_date"].iloc[0]
-    df = members_db(sig)
-    return df[df["run_date"] == run_date]
+    return run_slice(sig, run_date)
 
 
 def _seuils_repere(col):

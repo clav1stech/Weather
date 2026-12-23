@@ -136,8 +136,9 @@ bouge pas :
 - **Empreinte mémoire (contrepartie du rollover implicite, §5)** : un flux sorti de git
   n'est plus jamais retaillé, donc ce que le dashboard charge croît sans borne s'il
   charge tout. Côté neige, les lignes MEMBRES du flux ensemble sont ~97 % du volume et
-  ne servent qu'aux runs récents : elles sont lues sur une FENÊTRE
-  (`snow_config.ENS_MEMBERS_WINDOW_DAYS`), tandis que le flux mean/spread — support de
+  ne servent qu'aux runs récents : seuls les 2 derniers jours restent en mémoire
+  (`snow_config.ENS_MEMBERS_RAM_DAYS`), les runs des 10 derniers
+  (`ENS_MEMBERS_WINDOW_DAYS`) étant lus un à un, tandis que le flux mean/spread — support de
   la convergence, ~1 % du volume — reste lu sur tout l'historique. La fenêtre s'applique
   DANS la lecture parquet (filtres pyarrow poussés jusqu'aux groupes de lignes), jamais
   après coup : un filtrage a posteriori aurait déjà matérialisé la base entière.

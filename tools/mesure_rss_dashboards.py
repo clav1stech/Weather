@@ -9,13 +9,19 @@ sessions AppTest (mêmes points d'entrée et même navigation que
 
   1. à froid (interpréteur + Streamlit importés, aucune donnée) ;
   2. 1re session : chargement, chaque page, puis chaque sélecteur
-     (selectbox/radio) parcouru option par option ;
+     (selectbox/radio) parcouru option par option ; les groupes de boutons du
+     bulletin neige (lieu × horizon × date) le sont en produit cartésien ;
   3. 2e session ouverte pendant que la 1re reste vivante ;
   4. bouton « Rafraîchir » de la 1re session (vide les trois caches), puis
-     nouveau parcours complet.
+     nouveau parcours complet ;
+  5. arrivée d'un nouveau run SANS « Rafraîchir », caches pleins : la dernière
+     partition de chaque flux change d'etag, les sessions la rechargent. Les
+     données restent les mêmes : à fenêtre glissante, le volume ne change pas ;
+  6. « Rafraîchir » répétés, en alternant les deux sessions.
 
 Pour chaque étape : durée, mémoire en fin d'étape et PIC pendant l'étape
-(échantillonnage 50 ms). Source de données = celle d'EN LIGNE : magasin
+(échantillonnage 50 ms). Le nombre de lignes et de runs de la fenêtre de lecture
+est affiché : un pic ne se compare qu'à fenêtre équivalente. Source de données = celle d'EN LIGNE : magasin
 externe forcé (`WEATHER_STORE=1`, backend REST) et `WEATHER_LOCAL=0`. Le
 jeton GitHub (quota API) est lu dans GITHUB_DISPATCH_TOKEN, sinon demandé à
 `gh auth token` ; il n'est jamais affiché. Aucune écriture hors du cache disque
@@ -51,6 +57,8 @@ from core.testing.ui_snapshot import APPS, ROOT  # noqa: E402  (pose WEATHER_LOC
 from streamlit.runtime.state.common import TESTING_KEY  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
+from core.store import LocalDirStore, parse_partition_name  # noqa: E402
+from core.store.github_http import GitHubReleaseHttpStore  # noqa: E402
 from core.testing.apptest_nav import aller_a  # noqa: E402
 
 MIB = 2 ** 20
@@ -109,6 +117,7 @@ else:
 _PIC = [0]        # pic de l'étape en cours (remis à zéro à chaque étape)
 _PIC_GLOBAL = [0]
 ETAPES = []
+FENETRES = []
 
 
 def _echantillonneur():
@@ -162,6 +171,31 @@ def _selecteurs(at):
             + [("radio", i) for i in range(len(at.radio))])
 
 
+def _options(w, max_options):
+    """Premières options d'un sélecteur, plus la DERNIÈRE : le run le plus
+    ancien, lu à la demande."""
+    return list(dict.fromkeys([*w.options[:max_options], *w.options[-1:]]))
+
+
+def _choisir(at, type_, rang, opt, formate):
+    """Sélectionne l'option de LIBELLÉ `opt` et relance la page."""
+    w = getattr(at, type_)[rang]
+    if formate:
+        w.root.session_state[TESTING_KEY][w.id] = lambda x: x
+    w.set_value(opt).run()
+    _verifier(at)
+
+
+def _parcourir_groupes(at, max_options, rang=0):
+    """Groupes de boutons (pills, segmented_control) en produit cartésien : au
+    bulletin, chaque lieu × horizon × date est une vue distincte."""
+    if rang >= len(at.button_group):
+        return
+    for opt in _options(at.button_group[rang], max_options):
+        _choisir(at, "button_group", rang, opt, formate=True)
+        _parcourir_groupes(at, max_options, rang + 1)
+
+
 def _parcourir_selecteurs(at, max_options):
     """Chaque selectbox/radio de la page, option par option (bornées). Le
     rang du widget est relu à chaque rerun : une sélection peut faire
@@ -177,17 +211,11 @@ def _parcourir_selecteurs(at, max_options):
         # format_func du harnais (TESTING_KEY), réenregistré par la page à
         # chaque rerun — jamais un libellé passé en valeur à la vraie fonction.
         formate = w.value is not None and w.value not in w.options
-        # La DERNIÈRE option aussi : le run le plus ancien, lu à la demande.
-        options = list(dict.fromkeys([*w.options[:max_options], *w.options[-1:]]))
-        for opt in options:
-            widgets = getattr(at, type_)
-            if rang >= len(widgets):
+        for opt in _options(w, max_options):
+            if rang >= len(getattr(at, type_)):
                 break
-            if formate:
-                w = widgets[rang]
-                w.root.session_state[TESTING_KEY][w.id] = lambda x: x
-            widgets[rang].set_value(opt).run()
-            _verifier(at)
+            _choisir(at, type_, rang, opt, formate)
+    _parcourir_groupes(at, max_options)
 
 
 def parcours(at, app, prefixe, max_options):
@@ -206,16 +234,71 @@ def _rafraichir(at):
     _verifier(at)
 
 
+_ARRIVEES = [0]  # nombre d'arrivées de run simulées
+
+
+def _brancher_arrivees():
+    """Chaque arrivée change l'etag de la DERNIÈRE partition de chaque flux :
+    signature nouvelle, partition retéléchargée, base relue — le chemin exact
+    d'une collecte, sans rien écrire dans le magasin."""
+    for classe in (GitHubReleaseHttpStore, LocalDirStore):
+        def liste(self, prefix="", *args, _liste=classe.list, **kwargs):
+            assets = _liste(self, prefix, *args, **kwargs)
+            if not _ARRIVEES[0]:
+                return assets
+            derniers = {parse_partition_name(a.name)[0]: a.name for a in assets
+                        if parse_partition_name(a.name)}
+            return [a._replace(etag=f"{a.etag}-arrivee{_ARRIVEES[0]}")
+                    if a.name in derniers.values() else a for a in assets]
+        classe.list = liste
+
+
+def _nouveau_run(at):
+    _ARRIVEES[0] += 1
+    at.run()
+    _verifier(at)
+
+
+def _fenetre(app):
+    """Taille de la fenêtre de lecture, relevée sur la base déjà en cache."""
+    if app == "neige":
+        from apps.snow.app.data.db import db_signature, members_db as base
+    else:
+        from app.data.db import db_signature, load_db as base
+    df = base(db_signature())
+    if df.empty:
+        return {"lignes": 0, "runs": 0}
+    return {"lignes": len(df), "runs": int(df["run_date"].nunique()),
+            "premier": str(df["run_date"].min()), "dernier": str(df["run_date"].max())}
+
+
+def _afficher_fenetre(app, moment):
+    f = {"app": app, "moment": moment, **_fenetre(app)}
+    FENETRES.append(f)
+    print(f"   fenêtre {app} ({moment}) : {f['lignes']} lignes, {f['runs']} runs"
+          + (f", du {f['premier']} au {f['dernier']}" if f["runs"] else ""), flush=True)
+
+
 def mesurer(app, max_options):
     entree = os.path.join(ROOT, APPS[app]["entry"])
     s1 = AppTest.from_file(entree, default_timeout=900)
     etape(f"[{app}] s1 · chargement initial", lambda: (s1.run(), _verifier(s1)))
+    _afficher_fenetre(app, "chargement initial")
     parcours(s1, app, f"[{app}] s1", max_options)
     s2 = AppTest.from_file(entree, default_timeout=900)
     etape(f"[{app}] s2 · ouverture (s1 vivante)", lambda: (s2.run(), _verifier(s2)))
     parcours(s2, app, f"[{app}] s2", max_options)
     etape(f"[{app}] s1 · Rafraîchir", lambda: _rafraichir(s1))
     parcours(s1, app, f"[{app}] s1 après rafraîchissement", max_options)
+    etape(f"[{app}] s1 · nouveau run, caches pleins", lambda: _nouveau_run(s1))
+    _afficher_fenetre(app, "nouveau run")
+    parcours(s2, app, f"[{app}] s2 après nouveau run", max_options)
+    for i in range(1, 4):
+        for nom, session in (("s1", s1), ("s2", s2)):
+            etape(f"[{app}] {nom} · Rafraîchir répété {i}",
+                  lambda s=session: _rafraichir(s))
+            etape(f"[{app}] {nom} · nouveau run après Rafraîchir {i}",
+                  lambda s=session: _nouveau_run(s))
     return s1, s2  # gardées vivantes jusqu'à la fin, comme des onglets ouverts
 
 
@@ -254,6 +337,7 @@ def main():
             print("⚠ aucun jeton GitHub : quota API anonyme (60 req/h), "
                   "un repli silencieux sur git est possible.")
 
+    _brancher_arrivees()
     threading.Thread(target=_echantillonneur, daemon=True).start()
     print(f"Plateforme {sys.platform}, PID {os.getpid()}, "
           f"source {'git' if args.git else 'magasin'}\n")
@@ -272,7 +356,8 @@ def main():
         with open(args.json, "w", encoding="utf-8") as fh:
             json.dump({"plateforme": sys.platform, "app": args.app,
                        "source": "git" if args.git else "magasin",
-                       "pic_global_mib": pic, "etapes": ETAPES},
+                       "pic_global_mib": pic, "fenetres": FENETRES,
+                       "etapes": ETAPES},
                       fh, ensure_ascii=False, indent=1)
     return 1 if erreurs else 0
 

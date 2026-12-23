@@ -20,32 +20,34 @@ import pandas as pd
 import streamlit as st
 
 from apps.snow import snow_config as SC
-from .db import list_runs, mean_db, members_db
+from .db import (index_membres, mean_db, members_db, membres_par_run, run_slice,
+                 utc_cycle)
+from .quality import portee_contigue
 
 
 @st.cache_resource(show_spinner=False, max_entries=1)
-def _portees(sig):
-    """Index (modèle, run_date) → portée réelle en heures, pour TOUS les runs
-    membres en base. Table de quelques dizaines de lignes, calculée une fois.
+def portees_membres(sig):
+    """Index (modèle, run_date) → portées en heures, pour TOUS les runs membres
+    de la fenêtre, y compris ceux qui ne sont pas tenus en mémoire. Table de
+    quelques dizaines de lignes, calculée une fois, run par run.
 
-    Portée réelle d'un run : max valid_time − run_date sur les lignes ayant AU
-    MOINS une variable valide (how="all" — une variable secondaire à couverture
-    moindre ne raccourcit pas la portée) ; un run sans aucune ligne valide n'y
-    figure pas, ce qui vaut « portée indéfinie ».
+    `reach_h` : max valid_time − run_date sur les lignes ayant AU MOINS une
+    variable valide (how="all" — une variable secondaire à couverture moindre ne
+    raccourcit pas la portée) ; NaN pour un run sans aucune ligne valide.
+    `contigue_h` : portée contiguë du pipeline, celle du contrôle des runs."""
+    lignes = []
+    for run in membres_par_run(sig):
+        for label, g in run.groupby("model", observed=True):
+            run_date = g["run_date"].iloc[0]
+            valides = g.loc[g[SC.ENS_VAR_COLS].notna().any(axis=1), "valid_time"]
+            lignes.append({"model": label, "run_date": run_date,
+                           "reach_h": (valides.max() - run_date) / pd.Timedelta(hours=1),
+                           "contigue_h": portee_contigue(g)})
+    return pd.DataFrame(lignes, columns=["model", "run_date", "reach_h", "contigue_h"])
 
-    Passer par cet index plutôt que par des découpes successives du DataFrame
-    est ce qui rend les politiques de pool peu coûteuses : chaque `df[df[…]]`
-    intermédiaire recopiait une fraction de la base rien que pour en mesurer
-    la portée, avant de la jeter."""
-    df = members_db(sig)
-    if df.empty:
-        return pd.DataFrame(columns=["model", "run_date", "reach_h"])
-    valides = df[SC.ENS_VAR_COLS].notna().any(axis=1)
-    cols = df.loc[valides, ["model", "run_date", "valid_time"]]
-    out = (cols.groupby(["model", "run_date"], as_index=False, observed=True)
-               .agg(fin=("valid_time", "max")))
-    out["reach_h"] = (out["fin"] - out["run_date"]) / pd.Timedelta(hours=1)
-    return out.drop(columns="fin")
+
+def _runs_non_vides(sig):
+    return portees_membres(sig).dropna(subset=["reach_h"])
 
 
 def _run_choisi(portees, label, require_full):
@@ -68,8 +70,7 @@ def _run_choisi(portees, label, require_full):
 def _latest_by_policy(sig, labels, require_full):
     """Pool « dernier run par modèle » : dernier run à horizon plein si
     require_full (repli dernier non vide, signalé), sinon dernier non vide."""
-    df = members_db(sig)
-    portees = _portees(sig)
+    portees = _runs_non_vides(sig)
     choix, flags = {}, {}
     for label in labels:
         run_date, repli = _run_choisi(portees, label, require_full)
@@ -79,12 +80,10 @@ def _latest_by_policy(sig, labels, require_full):
         if repli:
             flags[label] = "horizon réduit"
     if not choix:
-        return df.iloc[0:0], flags
-    # Une seule découpe, sur les seuls (modèle, run) retenus — les lignes
-    # restent dans l'ordre des `labels`, comme lorsque chaque modèle était
-    # extrait puis concaténé.
-    parts = [df[(df["model"] == label) & (df["run_date"] == run_date)]
-             for label, run_date in choix.items()]
+        return members_db(sig).iloc[0:0], flags
+    # Une seule découpe, sur les seuls (modèle, run) retenus, dans l'ordre des
+    # `labels`.
+    parts = [run_slice(sig, run_date, label) for label, run_date in choix.items()]
     return pd.concat(parts, ignore_index=True), flags
 
 
@@ -105,8 +104,7 @@ def previous_runs_sub(sig, sub):
     """Pour chaque modèle de `sub`, les lignes de son run STRICTEMENT
     antérieur (dernier run de CE modèle avant celui affiché) — support des
     colonnes Δ. Vide si aucun modèle n'a de run antérieur."""
-    df = members_db(sig)
-    portees = _portees(sig)
+    portees = _runs_non_vides(sig)
     parts = []
     for label in sub["model"].unique():
         current = sub.loc[sub["model"] == label, "run_date"].max()
@@ -116,10 +114,9 @@ def previous_runs_sub(sig, sub):
                              & (portees["run_date"] < current)]
         if anterieurs.empty:
             continue
-        run_date = anterieurs["run_date"].max()
-        parts.append(df[(df["model"] == label) & (df["run_date"] == run_date)])
+        parts.append(run_slice(sig, anterieurs["run_date"].max(), label))
     if not parts:
-        return df.iloc[0:0]
+        return members_db(sig).iloc[0:0]
     return pd.concat(parts, ignore_index=True)
 
 
@@ -160,9 +157,8 @@ def latest_refresh_status(runs, sig):
     if runs.empty:
         return None, True, []
     latest = runs.iloc[0]["run_date"]
-    df = members_db(sig)
-    present = set(df.loc[df["run_date"] == latest, "model"].unique())
-    from .db import utc_cycle
+    df = index_membres(sig)
+    present = set(df.loc[df["run_date"] == latest, "model"])
     hour = utc_cycle(latest).hour
     expected = [label for label in SC.ENS_LABELS
                 if hour in SC.EXPECTED_CYCLES_BY_LABEL.get(label, [])]

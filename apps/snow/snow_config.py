@@ -449,14 +449,22 @@ HOT_RETENTION_DAYS = 45
 # retaillées). Le dashboard ne lit donc que les membres des runs récents ;
 # le magasin, lui, conserve TOUT (aucune donnée n'est perdue ni tronquée).
 #
-# 10 j couvre les usages réels des membres : pools « dernier run » des vues
-# combinées et d'Explorer, colonnes Δ vs run précédent, et les 7 j de
-# RUN_QUALITY_LOOKBACK_DAYS du contrôle des runs (plus la marge de
-# PUBLICATION_LAG_HOURS). La convergence, elle, ne dépend pas des membres :
-# elle s'appuie sur le flux _MEAN, chargé lui SANS fenêtre (rétention API
-# longue, ~1 % du volume). La fenêtre est relative au DERNIER run stocké, pas
-# à l'horloge : une base qui date de la veille reste entièrement lisible.
+# Deux fenêtres, relatives au DERNIER run stocké, jamais à l'horloge : une base
+# qui date de la veille reste entièrement lisible.
+#
+# ENS_MEMBERS_WINDOW_DAYS borne les runs que le dashboard CONNAÎT : liste des
+# runs, portées, agrégat du bulletin et de ses révisions — des tables compactes,
+# construites un run à la fois. 10 j couvre les 7 j de RUN_QUALITY_LOOKBACK_DAYS
+# du contrôle des runs (plus la marge de PUBLICATION_LAG_HOURS).
+#
+# ENS_MEMBERS_RAM_DAYS borne les lignes horaires TENUES en mémoire : les pools
+# « dernier run » et leurs runs précédents. Un run plus ancien se lit à la
+# demande. C'est le réglage à baisser si la mémoire redevient juste.
+#
+# La convergence ne dépend pas des membres : elle s'appuie sur le flux _MEAN,
+# chargé SANS fenêtre (rétention API longue, ~1 % du volume).
 ENS_MEMBERS_WINDOW_DAYS = 10
+ENS_MEMBERS_RAM_DAYS = 2
 
 # --------------------------------------------------------------------------- #
 #  Stockage

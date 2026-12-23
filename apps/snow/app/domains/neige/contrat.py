@@ -41,7 +41,7 @@ import pandas as pd
 import streamlit as st
 
 from apps.snow import snow_config as SC
-from apps.snow.app.data.db import load_hd, load_mf_local, load_mf_regional, members_db
+from apps.snow.app.data.db import load_hd, load_mf_local, load_mf_regional, membres_par_run
 from apps.snow.app.runtime import LOCAL_TZ
 
 from .weather_type import (CATEGORIES, CLASSIFICATION_SITE, PRECIP_BRUIT_MM_JOUR,
@@ -66,6 +66,9 @@ _EVT_PRECIP = ("precip", "precip", PRECIP_BRUIT_MM_JOUR, "mm")
 _SITES_REGIONAUX = ("village",)
 
 _CLES_AGREGAT = ["model", "run_date", "member", "site", "jour"]
+# Colonnes des membres nécessaires à l'agrégat, seules lues.
+_COLONNES_MEMBRES = ("run_date", "model", "member", "site", "valid_time",
+                     "precip", "neige", "t850", "epaisseur")
 
 
 # --------------------------------------------------------------------------- #
@@ -142,9 +145,16 @@ def agregat_membres_jour(members):
 @st.cache_resource(show_spinner=False, max_entries=1)
 def agregat_membres(sig):
     """Agrégat journalier des membres, une instance partagée par signature
-    (`sig` = db_signature, hashé). Quelques dizaines de milliers de lignes au
-    lieu des millions de lignes horaires de `members_db`."""
-    return agregat_membres_jour(members_db(sig))
+    (`sig` = db_signature, hashé), sur toute la fenêtre ENS_MEMBERS_WINDOW_DAYS.
+    Construit run par run : les millions de lignes horaires ne sont jamais en
+    mémoire ensemble."""
+    parts = [agregat_membres_jour(run)
+             for run in membres_par_run(sig, _COLONNES_MEMBRES)]
+    if not parts:
+        return agregat_membres_jour(None)
+    out = pd.concat(parts, ignore_index=True)
+    out.attrs["origine"] = _origine(parts[0])
+    return out
 
 
 # --------------------------------------------------------------------------- #

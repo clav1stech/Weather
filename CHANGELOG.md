@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.2.0-rc.12] - 2026-12-23
+Dashboard neige : 2 jours de membres en mémoire, pic sous 800 Mio.
+
+- Seuls les membres des 2 jours précédant le dernier run restent en mémoire
+  (`ENS_MEMBERS_RAM_DAYS`) ; un run plus ancien est lu quand il est sélectionné.
+- Agrégat du bulletin et portées du Contrôle calculés run par run, toujours sur
+  10 jours : probabilités et révisions inchangées.
+- Lecture des parquets lot par lot ; anciennes bases libérées avant de charger
+  les nouvelles.
+- Modèles toujours listés dans l'ordre ECMWF, AIFS, GEFS.
+- Pic mesuré à 711 Mio sous Linux avec 1 Go, deux sessions, Rafraîchir et nouveau
+  run compris.
+- `mesure_rss_dashboards.py` parcourt les sélecteurs du bulletin, simule l'arrivée
+  d'un run et affiche le nombre de lignes de la fenêtre.
+
 ## [3.2.0-rc.11] - 2026-12-23
 Dashboard canicule : lecture bornée de la base, pic mémoire sous 800 Mio.
 

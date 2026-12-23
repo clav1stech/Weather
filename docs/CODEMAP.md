@@ -92,7 +92,8 @@ restent intactes.
   `data/db_megeve.parquet` ; `pipeline/fetch_hd.py` flux maille fine AROME
   HD/ICON-D2 → `data/db_megeve_hd.parquet` ; config dans `snow_config.py` —
   nom distinct du config.py racine, jamais de collision sys.path) + dashboard
-  (`apps/snow/app/` : data/db.py + runsets.py + quality.py, domaine
+  (`apps/snow/app/` : data/db.py — `members_db` 2 j en mémoire, `run_slice`,
+  `membres_par_run`, `index_membres` pour les 10 j — + runsets.py + quality.py, domaine
   `domains/neige/` — logic/charts/page, weather_type, contrat (contrat par
   événement du bulletin : fenêtres, couverture, sources, états), bulletin
   (page d'accueil « Bulletin neige » : bandeau de la date active, grille
@@ -273,11 +274,13 @@ python tools/ui_snapshot.py capture            # idem pour le RENDU des pages (A
 python tools/ui_snapshot.py check
 python tools/ui_snapshot.py capture neige     # même harnais sur le dashboard neige
 python tools/ui_snapshot.py check neige
-python tools/mesure_rss_dashboards.py neige    # RSS du process : 2 sessions, sélecteurs, Rafraîchir
+python tools/mesure_rss_dashboards.py neige    # RSS du process : 2 sessions, sélecteurs, Rafraîchir, nouveau run
 ```
 
 `mesure_rss_dashboards.py` parcourt les premières options de chaque sélecteur et la
-dernière (le run le plus ancien). Il lit le MAGASIN dans les conditions d'en ligne
+dernière (le run le plus ancien), au bulletin chaque lieu × horizon × date, puis
+simule l'arrivée d'un run (etag changé, caches pleins). Il affiche le nombre de
+lignes de la fenêtre : un pic ne se compare qu'à fenêtre équivalente. Il lit le MAGASIN dans les conditions d'en ligne
 (`--git` pour les parquets gelés) et donne durée, mémoire de fin et pic par
 étape. La cible Streamlit Cloud (pic < 800 Mio) se juge sous Linux ;
 Windows/macOS donnent un ordre de grandeur. Depuis Windows : conteneur
@@ -285,6 +288,8 @@ Windows/macOS donnent un ordre de grandeur. Depuis Windows : conteneur
 versions alignées sur le `.venv`. Le jeton passe par l'ENTRÉE STANDARD, jamais
 par `-e` ni dans une image : il resterait en clair dans la configuration du
 conteneur et dans toute image qui en serait tirée.
+Si Podman refuse `--memory` (« memory.max »), le mode sans privilège n'a pas de
+cgroup mémoire : ajouter `--connection podman-machine-default-root`.
 
 ```
 gh auth token | podman run -i --memory 1g --memory-swap 1g -v <repo>:/repo:ro -w /repo <image> \

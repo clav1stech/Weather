@@ -6,8 +6,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from apps.snow import snow_config as SC
-from apps.snow.app.data.db import mean_spread_db, members_db
+from apps.snow.app.data.db import mean_spread_db, run_slice
 from apps.snow.app.data.quality import quality_report
+from apps.snow.app.data.runsets import portees_membres
 from core.ui.components import page_header, table_style
 from core.ui.dates import date_fr
 from core.ui.plotly_theme import apply_layout
@@ -49,11 +50,9 @@ def page_diagnostic(runs, sig):
                "Les calculs emploient les mêmes fonctions et seuils que le "
                "pipeline de persistance.")
 
-    # Les deux flux sont passés tels quels, sans recollement : chaque modèle
-    # n'existe que dans l'un des deux, et concaténer la base entière pour un
-    # simple diagnostic en doublerait l'empreinte le temps du rendu.
     summary, history, anomalies = quality_report(
-        (members_db(sig), mean_spread_db(sig)))
+        mean_spread_db(sig), portees=portees_membres(sig),
+        lire=lambda run_date, model: run_slice(sig, run_date, model))
     if summary.empty:
         st.warning("Aucun run neige exploitable dans le parquet ensemble.")
         return

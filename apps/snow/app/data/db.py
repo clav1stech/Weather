@@ -4,25 +4,41 @@ apps/snow/pipeline/ (ensemble global, PNT Météo-France local et maille fine),
 en LECTURE SEULE.
 
 Invariants : stockage en UTC tz-naïf, conversion vers l'heure de Paris
-SEULEMENT à l'affichage (ici, dès load_db — tout le dashboard est de
+SEULEMENT à l'affichage (ici, dès la lecture — tout le dashboard est de
 l'affichage) ; les cycles réels (0/6/12/18Z) se retrouvent via utc_cycle().
 Parquet absent/vide/corrompu → DataFrame vide, dégradation silencieuse
 (jamais un crash, jamais une alerte intrusive)."""
+
+from typing import Callable, NamedTuple
 
 import pandas as pd
 import streamlit as st
 
 from apps.snow import snow_config as SC
 from apps.snow.app.data.store import (flux_signature as _signature, read_flux,
-                                      read_flux_fenetre)
+                                      ouvrir_flux)
 from ..runtime import LOCAL_TZ
 from core.ui.dates import date_fr
 
 
+_SIG_EN_MEMOIRE = [None]  # signature des bases ensemble actuellement en cache
+
+
 def db_signature():
     """Signature combinée hot + cold (rollover hot/cold) : le cache s'invalide
-    aussi bien après une collecte qu'après une bascule d'archive."""
-    return (_signature(SC.DB_ENS_PATH), _signature(SC.DB_ENS_COLD_PATH))
+    aussi bien après une collecte qu'après une bascule d'archive.
+
+    Une signature nouvelle libère AUSSITÔT les anciennes bases : `max_entries=1`
+    ne les évincerait qu'une fois les nouvelles chargées, les deux tenant alors
+    ensemble en mémoire. Jamais depuis la fonction cachée elle-même : `clear()`
+    y jetterait le verrou du calcul en cours."""
+    sig = (_signature(SC.DB_ENS_PATH), _signature(SC.DB_ENS_COLD_PATH))
+    if sig != _SIG_EN_MEMOIRE[0]:
+        _SIG_EN_MEMOIRE[0] = sig
+        members_db.clear()
+        mean_spread_db.clear()
+        _run_archive.clear()
+    return sig
 
 
 def hd_signature():
@@ -67,7 +83,7 @@ def _align_schema(df, schema):
 
 # Colonnes suffisantes pour situer la fenêtre des membres (passe 1 de la
 # lecture en deux temps) — quelques Mo au lieu du flux entier.
-_SONDE_ENS = ("run_date", "kind")
+_SONDE_ENS = ("run_date", "kind", "model")
 
 
 def _filtres_membres_recents(sonde):
@@ -77,7 +93,7 @@ def _filtres_membres_recents(sonde):
     La borne se calcule sur le dernier run MEMBRE réellement stocké, jamais
     sur l'horloge : une base qui date de la veille reste lisible en entier.
     Aucun run membre dans la sonde (partition d'un flux mean seul) → None :
-    read_flux_fenetre sonde alors le mois précédent."""
+    ouvrir_flux sonde alors le mois précédent."""
     membres = sonde.loc[sonde["kind"] == "member", "run_date"]
     if membres.empty:
         return None
@@ -90,7 +106,8 @@ def _filtres_membres_recents(sonde):
 # un recast a posteriori construirait un second exemplaire de la table).
 # Ces trois colonnes ne prennent qu'une poignée de libellés, mais une chaîne
 # stockée par ligne y coûte à elle seule un quart de la table.
-_CATEGORIES_ENS = ("model", "kind", "site")
+_CATEGORIES_ENS = {"model": SC.ENS_LABELS + SC.MEAN_LABELS,
+                   "kind": ["member", "mean", "spread"], "site": SC.SITE_CODES}
 
 
 def _compact_dtypes(df):
@@ -110,30 +127,12 @@ def _compact_dtypes(df):
     return df
 
 
-# Membres exclus dès la lecture parquet (lecture du seul flux mean/spread).
-_SANS_MEMBRES = [[("kind", "!=", "member")]]
-
-
-def _read_ens(path, membres="tous"):
-    """Un parquet au schéma ensemble → DataFrame filtré (labels de config),
-    compacté et converti en heure de Paris. Absent/corrompu → vide,
-    dégradation silencieuse.
-
-    ``membres`` règle le sort des lignes MEMBRES, seule partie volumineuse du
-    flux, TOUJOURS dans la lecture parquet et jamais après coup : « tous »,
-    « fenetre » (membres des runs récents SEULS, cf. _filtres_membres_recents)
-    ou « exclus » (flux lu uniquement pour ses mean/spread)."""
-    if membres == "fenetre":
-        df = read_flux_fenetre(path, _SONDE_ENS, _filtres_membres_recents,
-                               categories=_CATEGORIES_ENS)
-    elif membres == "exclus":
-        df = read_flux(path, filters=_SANS_MEMBRES, categories=_CATEGORIES_ENS,
-                       par_lots=True)
-    else:
-        df = read_flux(path, categories=_CATEGORIES_ENS)
-    if df is None:
-        return pd.DataFrame(columns=SC.ENS_SCHEMA)
-    df = _align_schema(df, SC.ENS_SCHEMA)
+def _finaliser_ens(df, colonnes=SC.ENS_SCHEMA):
+    """Lignes brutes du flux ensemble → colonnes du schéma, labels de config
+    seuls, dtypes compacts et heure de Paris. None/vide → vide."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=list(colonnes))
+    df = _align_schema(df, list(colonnes))
     # Modèles retirés de la config : lignes orphelines écartées. Le masque
     # n'est appliqué que s'il retire vraiment quelque chose — un filtrage
     # booléen recopie tout le DataFrame, prix inutile dans le cas courant où
@@ -141,7 +140,94 @@ def _read_ens(path, membres="tous"):
     connus = df["model"].isin(SC.ENS_LABELS + SC.MEAN_LABELS)
     if not connus.all():
         df = df[connus].reset_index(drop=True)
+    # Catégories FIXES : deux runs lus séparément se concatènent sans perdre le dtype.
+    for col, valeurs in _CATEGORIES_ENS.items():
+        if col in df.columns:
+            df[col] = df[col].astype("category").cat.set_categories(valeurs)
     return _to_paris(_compact_dtypes(df), ("run_date", "valid_time"))
+
+
+def _read_mean(path):
+    """Lignes mean/spread d'un parquet au schéma ensemble, membres exclus dès la
+    lecture. Absent/corrompu → vide, dégradation silencieuse."""
+    return _finaliser_ens(read_flux(path, filters=[[("kind", "!=", "member")]],
+                                    categories=tuple(_CATEGORIES_ENS)))
+
+
+class _Membres(NamedTuple):
+    """Fenêtre des membres SITUÉE, pas chargée : une ligne par (run_date,
+    modèle), run_date en UTC naïf, et la lecture liée à sa source."""
+    index: pd.DataFrame
+    lire: Callable
+
+
+@st.cache_resource(show_spinner=False, max_entries=1)
+def _membres(sig):
+    """Source des membres et index des runs des ENS_MEMBERS_WINDOW_DAYS derniers
+    jours ; None si aucune source n'est exploitable."""
+    ouvert = ouvrir_flux(SC.DB_ENS_PATH, _SONDE_ENS, _filtres_membres_recents,
+                         categories=tuple(_CATEGORIES_ENS))
+    if ouvert is None:
+        return None
+    sonde, lire = ouvert
+    index = sonde[["run_date", "model"]].drop_duplicates()
+    index = index[index["model"].isin(SC.ENS_LABELS)].sort_values("run_date")
+    return _Membres(index.reset_index(drop=True), lire)
+
+
+def _lire_membres(m, *conditions, colonnes=SC.ENS_SCHEMA):
+    """Membres sous `conditions` (triplets pyarrow), finalisés, origine conservée."""
+    brut = m.lire([[("kind", "==", "member"), *conditions]], list(colonnes))
+    origine = brut.attrs["origine"]
+    df = _finaliser_ens(brut, colonnes)
+    df.attrs["origine"] = origine
+    return df
+
+
+# Runs décodés ensemble par `membres_par_run` (un jour) : un groupe de lignes du
+# parquet en porte une douzaine, le relire pour chacun serait six fois plus long.
+_RUNS_PAR_LECTURE = 4
+
+
+def membres_par_run(sig, colonnes=SC.ENS_SCHEMA):
+    """Membres de toute la fenêtre, UN RUN À LA FOIS (générateur) : les calculs
+    sur 10 jours n'ont jamais plus d'un jour de runs en mémoire."""
+    m = _membres(sig)
+    runs = list(m.index["run_date"].unique()) if m else []
+    for i in range(0, len(runs), _RUNS_PAR_LECTURE):
+        bloc = runs[i:i + _RUNS_PAR_LECTURE]
+        df = _lire_membres(m, ("run_date", ">=", bloc[0]),
+                           ("run_date", "<=", bloc[-1]), colonnes=colonnes)
+        for _, run in df.groupby("run_date", sort=False):
+            yield run
+
+
+def index_membres(sig):
+    """Une ligne par (run_date, modèle) de la fenêtre ENS_MEMBERS_WINDOW_DAYS,
+    run_date en heure de Paris — tous les runs connus, chargés ou non."""
+    m = _membres(sig)
+    if m is None:
+        return pd.DataFrame(columns=["run_date", "model"])
+    return _to_paris(m.index.copy(), ("run_date",))
+
+
+# Quatre runs : un run archivé et le précédent de chacun des trois modèles.
+@st.cache_resource(show_spinner=False, max_entries=4)
+def _run_archive(sig, run_date):
+    """Un run antérieur à la base en mémoire, lu seul dans la même source."""
+    return _lire_membres(_membres(sig),
+                         ("run_date", "==", utc_cycle(run_date).tz_localize(None)))
+
+
+def run_slice(sig, run_date, model=None):
+    """Membres d'un run (d'un seul modèle si `model`), quel que soit son âge."""
+    df = members_db(sig)
+    if df.empty:
+        return df
+    if run_date < df["run_date"].min():
+        df = _run_archive(sig, run_date)
+    masque = df["run_date"] == run_date
+    return df[masque if model is None else masque & (df["model"] == model)]
 
 
 def _read_mf_local(path):
@@ -210,11 +296,17 @@ def members_db(sig):
     immédiatement, et un filtrage pandas renvoie une copie), aucun appelant ne
     peut muter l'objet partagé.
 
-    Les membres sont bornés à ENS_MEMBERS_WINDOW_DAYS : c'est la seule partie
-    du flux qui croît sans limite depuis la sortie de git (plus de rollover
-    pour retailler le parquet), et elle ne sert qu'aux runs récents. Le
+    Bornée à ENS_MEMBERS_RAM_DAYS : c'est la seule partie du flux qui croît sans
+    limite depuis la sortie de git (plus de rollover pour retailler le parquet).
+    Un run plus ancien se lit par `run_slice`, un calcul sur toute la fenêtre
+    passe par `membres_par_run`, la liste des runs par `index_membres` : une
+    sélection écrite sur cette seule base ignorerait les runs plus anciens. Le
     magasin, lui, conserve tout."""
-    return _read_ens(SC.DB_ENS_PATH, membres="fenetre")
+    m = _membres(sig)
+    if m is None:
+        return _finaliser_ens(None)
+    depuis = m.index["run_date"].max() - pd.Timedelta(days=SC.ENS_MEMBERS_RAM_DAYS)
+    return _lire_membres(m, ("run_date", ">=", depuis))
 
 
 @st.cache_resource(show_spinner=False, max_entries=1)
@@ -224,8 +316,8 @@ def mean_spread_db(sig):
     du flux, d'où l'absence de borne temporelle.
 
     Recouvrement archive/hot (crash de rollover) résolu par sans_recouvrement."""
-    return sans_recouvrement(_read_ens(SC.DB_ENS_COLD_PATH, membres="exclus"),
-                             _read_ens(SC.DB_ENS_PATH, membres="exclus"))
+    return sans_recouvrement(_read_mean(SC.DB_ENS_COLD_PATH),
+                             _read_mean(SC.DB_ENS_PATH))
 
 
 def sans_recouvrement(cold, hot):
@@ -253,18 +345,6 @@ def mean_db(sig, kind="mean"):
     l'historique/convergence."""
     df = mean_spread_db(sig)
     return df[df["kind"] == kind]
-
-
-def load_db(sig):
-    """Flux ensemble complet tel que le voit le dashboard : membres des runs
-    récents + mean/spread sur tout l'historique.
-
-    Volontairement NON caché, à la différence de ses deux composants : ce
-    recollement en garderait une copie permanente, soit les membres tenus deux
-    fois en mémoire. Les vues lisent le flux dont elles ont besoin
-    (`members_db` ou `mean_db`) ; ce recollement n'est qu'une commodité pour
-    une lecture ponctuelle de la base entière."""
-    return _concat([members_db(sig), mean_spread_db(sig)])
 
 
 @st.cache_data(show_spinner=False)
@@ -356,7 +436,7 @@ def run_label_text(local_run_date):
 def list_runs(sig):
     """Runs membres disponibles (run_date distinctes), du plus récent au plus
     ancien — les runs _MEAN ne pilotent pas la navigation (flux d'appui)."""
-    df = members_db(sig)
+    df = index_membres(sig)
     if df.empty:
         return pd.DataFrame(columns=["run_date", "label"])
     runs = pd.DataFrame({"run_date": sorted(df["run_date"].unique(), reverse=True)})

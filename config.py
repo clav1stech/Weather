@@ -27,6 +27,12 @@ API_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 # sans quota. Slug différent du paramètre `api` (cf. champ meta_slug de MODELS).
 META_API_URL_TPL = "https://api.open-meteo.com/data/{slug}/static/meta.json"
 HTTP_TIMEOUT = 60              # secondes
+# Relances des collectes sur erreur transitoire : jamais 400/401/403, qu'un
+# nouvel essai ne corrige pas.
+HTTP_RETRY_STATUS = frozenset({429, 502, 503, 504})
+HTTP_RETRY_WAITS_S = (5, 15, 45)   # la somme couvre un quota Open-Meteo à la minute
+HTTP_RETRY_AFTER_MAX_S = 60        # au-delà, échec immédiat : le poll suivant reprendra
+HTTP_RETRY_BUDGET_S = 180          # plus aucune relance passé ce délai cumulé
 # Seuil d'audit : si metadata et heuristique divergent de plus de N heures,
 # un avertissement est loggé (le pipeline n'est pas bloqué pour autant).
 META_HEURISTIC_DIVERGENCE_WARN_H = 6

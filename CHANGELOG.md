@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.1.20] - 2026-12-27
+Collectes : une exécution à la fois par flux, relances sur erreur transitoire, échec d'écriture canicule bloquant.
+
+- Chaque flux a son groupe `concurrency` et un délai maximal : deux collectes
+  simultanées ne peuvent plus se faire perdre des lignes dans le magasin.
+- Relances bornées sur 429, 502, 503, 504, timeout et coupure de connexion, avec
+  respect de `Retry-After`.
+- Canicule : un échec d'écriture du magasin fait échouer la collecte.
+- « Lancer le pipeline » accepte les codes 200 et 204 de GitHub.
+- `tools/mesure_collectes.py` compare collectes prévues et exécutées.
+- `tools/scheduler/` : planificateur externe Cloudflare Workers, non déployé.
+
 ## [3.1.19] - 2026-12-24
 Pipeline neige : alerte sur collecte en retard, échec d'écriture du magasin bloquant.
 

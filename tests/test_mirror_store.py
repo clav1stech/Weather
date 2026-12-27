@@ -97,8 +97,9 @@ def test_mirror_noop_when_nothing_changed():
 
 
 def test_mirror_never_raises_on_failure():
-    # Un échec d'upload (gh qui lève) ne doit JAMAIS propager : git est source
-    # de vérité, la collecte a déjà réussi.
+    # Usage local, sans WEATHER_STORE_SOURCE : le parquet local fait foi, un
+    # échec d'upload ne propage pas (cas bloquant : test_miroir_canicule.py).
+    os.environ.pop("WEATHER_STORE_SOURCE", None)
     orig_gh, orig_ensure = F._gh, F._ensure_store_release
     F._ensure_store_release = lambda: None
 

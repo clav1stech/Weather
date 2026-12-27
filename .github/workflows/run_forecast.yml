@@ -55,6 +55,9 @@ on:
         options: ['0Z', '6Z', '12Z', '18Z']
         default: '0Z'
 
+# Un groupe concurrency PAR FLUX (collecte-<flux>) : deux exécutions parallèles
+# d'un même flux se feraient perdre des lignes (lecture-modification-écriture du
+# magasin). weather-data-push reste réservé aux jobs qui poussent dans git.
 jobs:
   fetch-api:
     if: |
@@ -62,6 +65,11 @@ jobs:
       (github.event.inputs.target == 'both' || github.event.inputs.target == 'api' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '15 */2 * * *'
     runs-on: ubuntu-latest
+    concurrency:
+      group: collecte-api
+      cancel-in-progress: false
+    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -91,13 +99,17 @@ jobs:
   fetch-t2m-hd:
     # Flux ANNEXE Tx/Tn haute résolution (forecast_t2m_hd.py → parquet séparé
     # data/database_paris_t2m.parquet). Écrit uniquement dans le magasin
-    # (Phase 3) : plus de push git, donc plus de concurrency.group à
-    # sérialiser. Cron décalé de 30 min de fetch-api par simple lisibilité des
-    # logs (aucune contention à éviter).
+    # (Phase 3), sans push git. Cron décalé de 30 min de fetch-api par simple
+    # lisibilité des logs (aucune contention à éviter).
     if: |
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 't2m' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '45 */2 * * *'
     runs-on: ubuntu-latest
+    concurrency:
+      group: collecte-t2m
+      cancel-in-progress: false
+    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -127,11 +139,16 @@ jobs:
     # séparé data/database_paris_observations.parquet). La clé API vit dans le
     # secret METEOFRANCE_API_KEY — jamais dans le code ni les logs (le script
     # ne l'affiche jamais, même partiellement). Écrit uniquement dans le
-    # magasin (Phase 3) : plus de push git, donc plus de concurrency.group.
+    # magasin (Phase 3), sans push git.
     if: |
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'obs' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '20 * * * *'
     runs-on: ubuntu-latest
+    concurrency:
+      group: collecte-obs
+      cancel-in-progress: false
+    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -160,13 +177,18 @@ jobs:
   fetch-observations-6m:
     # Flux ANNEXE observations 6 min (fetch_observations_6m.py → parquet séparé
     # data/database_paris_observations_6m.parquet). Même clé/secret que
-    # fetch-observations. Écrit uniquement dans le magasin (Phase 3) : plus de
-    # push git, donc plus de concurrency.group. Cadence 15 min : c'est la
+    # fetch-observations. Écrit uniquement dans le magasin (Phase 3), sans
+    # push git. Cadence 15 min : c'est la
     # fraîcheur temps réel des cartes station.
     if: |
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'obs6m' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '10,25,40,55 * * * *'
     runs-on: ubuntu-latest
+    concurrency:
+      group: collecte-obs6m
+      cancel-in-progress: false
+    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -196,14 +218,19 @@ jobs:
     # Flux ANNEXE prévision Montsouris « vintages » 15 min
     # (fetch_montsouris_vintages.py → parquet séparé
     # data/database_paris_montsouris_vintages.parquet). Aucune clé requise (API
-    # Open-Meteo publique). Écrit uniquement dans le magasin (Phase 3) : plus
-    # de push git, donc plus de concurrency.group. Le backfill past_days est
+    # Open-Meteo publique). Écrit uniquement dans le magasin (Phase 3), sans
+    # push git. Le backfill past_days est
     # géré par le script (large au 1er run, modeste ensuite) ; la compaction
     # borne la table à chaque run.
     if: |
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'vintages' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '50 * * * *'
     runs-on: ubuntu-latest
+    concurrency:
+      group: collecte-vintages
+      cancel-in-progress: false
+    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -235,8 +262,7 @@ jobs:
     # job pour les deux flux, scripts indépendants et relançables isolément
     # (workflow_dispatch : snow-ensemble / snow-hd).
     # La neige écrit UNIQUEMENT dans le magasin (source de vérité) : plus aucun
-    # commit de parquet, donc ni boucle de retry sur le push, ni
-    # concurrency.group (dont la seule raison était de sérialiser les push git).
+    # commit de parquet, donc pas de boucle de retry sur le push.
     # Les parquets neige restés dans git sont FIGÉS et ne servent plus qu'au
     # repli de lecture du dashboard.
     if: |
@@ -248,6 +274,11 @@ jobs:
     # Filet : 6 flux × 15 min max (timeout de run_flux) + installation, sous la
     # cadence 2 h du cron — une VM figée ne bloque plus le runner ~45 min.
     timeout-minutes: 100
+    concurrency:
+      group: collecte-snow
+      cancel-in-progress: false
+      # Sans file, un snow-hd manuel en attente évincerait la collecte complète.
+      queue: max
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3
@@ -336,12 +367,16 @@ jobs:
     # Flux ANNEXE observations Météo-France Alpes du Nord
     # (apps/snow/pipeline/fetch_observations.py → parquet séparé
     # apps/snow/data/db_obs_alpes.parquet). Même clé/secret METEOFRANCE_API_KEY
-    # que les observations Paris (jamais dans le code ni les logs) et même
-    # concurrency.group (contention sur le PUSH git, pas les fichiers).
+    # que les observations Paris (jamais dans le code ni les logs).
     if: |
       (github.event_name == 'workflow_dispatch' && (github.event.inputs.target == 'snow-obs' || github.event.inputs.target == 'all')) ||
       github.event.schedule == '30 * * * *'
     runs-on: ubuntu-latest
+    concurrency:
+      group: collecte-snow-obs
+      cancel-in-progress: false
+    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    timeout-minutes: 30
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v3

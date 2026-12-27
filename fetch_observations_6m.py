@@ -31,6 +31,7 @@ remplacée ni modifiée.
 
 import os
 import sys
+import time
 import subprocess
 import tempfile
 
@@ -38,7 +39,7 @@ import requests
 import pandas as pd
 
 import config as C
-from fetch_observations import api_key, _convert
+from fetch_observations import api_key, _convert, _get_with_retry
 
 
 # --------------------------------------------------------------------------- #
@@ -68,12 +69,13 @@ def fetch_paquet_6m(key):
     intact). La clé n'apparaît jamais dans les messages (header non répercuté)."""
     url = f"{C.OBS_API_BASE}{C.OBS_6M_ENDPOINT}"
     payload, echecs = [], []
+    debut = time.monotonic()  # budget de relances COMMUN aux 4 stations
     for station in C.OBS_STATIONS:
         try:
-            resp = requests.get(url, headers={"apikey": key},
-                                params={"id_station": station["id"],
-                                        "format": "json"},
-                                timeout=C.HTTP_TIMEOUT)
+            resp = _get_with_retry(url, debut=debut, headers={"apikey": key},
+                                   params={"id_station": station["id"],
+                                           "format": "json"},
+                                   timeout=C.HTTP_TIMEOUT)
             resp.raise_for_status()
             data = resp.json()
         except requests.exceptions.Timeout:
@@ -182,8 +184,8 @@ def persist(fresh, existing=None):
 #  Miroir vers le magasin externe — double écriture (« sortie de git »)
 # --------------------------------------------------------------------------- #
 # Bloc INLINE identique dans chaque pipeline racine (n'importe jamais core/ ni
-# app/, cf. CLAUDE.md — duplication du motif assumée). git reste SOURCE DE
-# VÉRITÉ : best-effort, JAMAIS bloquant. Activé par WEATHER_STORE_WRITE (CI
+# app/, cf. CLAUDE.md — duplication du motif assumée). Échec PROPAGÉ si
+# WEATHER_STORE_SOURCE est actif (magasin seule copie), sinon journalisé. Activé par WEATHER_STORE_WRITE (CI
 # post-merge) ; absent → pipeline strictement inchangé.
 
 def _gh(args):
@@ -216,8 +218,8 @@ def _same_rows(a, b):
 def mirror_to_store(existing, combined, db_path, time_col):
     """Uploade vers data-store les partitions mensuelles dont l'ensemble de
     lignes a CHANGÉ entre existing et combined (append, et compaction pour les
-    vintages), chacune re-vérifiée. Best-effort, jamais bloquant (git déjà
-    écrit, source de vérité). Signature identique à tous les pipelines racine."""
+    vintages), chacune re-vérifiée. Un échec n'est bloquant que si le magasin
+    est la source de vérité. Signature identique à tous les pipelines racine."""
     try:
         changed = pd.concat([existing, combined]).drop_duplicates(keep=False)
         if changed.empty:
@@ -241,7 +243,10 @@ def mirror_to_store(existing, combined, db_path, time_col):
                 if not _same_rows(pd.read_parquet(back), sub):
                     raise RuntimeError(f"partition {name} divergente après upload")
                 print(f"   🪞 miroir store : {name} ({len(sub):,} lignes) vérifié")
-    except Exception as exc:  # noqa: BLE001 — jamais bloquant en double écriture
+    except Exception as exc:  # noqa: BLE001
+        # Magasin source de vérité : un succès masquerait une collecte perdue.
+        if _store_source_active():
+            raise RuntimeError(f"miroir store échoué, collecte non enregistrée : {exc}") from exc
         print(f"   ⚠️  miroir store échoué (git intact, source de vérité) : {exc}")
 
 
@@ -258,7 +263,7 @@ def mirror_to_store(existing, combined, db_path, time_col):
 # séparément, ce qui permet de valider la lecture en CI réelle alors que git
 # reste committé et source de vérité.
 #
-# Contrairement au miroir, cette lecture est BLOQUANTE : un magasin injoignable
+# Cette lecture est BLOQUANTE : un magasin injoignable
 # doit faire échouer le run, jamais se rabattre sur le parquet du disque (cf.
 # apps/snow/pipeline/store_mirror.load_existing, même règle). Bloc INLINE
 # identique dans chaque pipeline racine (n'importe jamais core/ ni app/).

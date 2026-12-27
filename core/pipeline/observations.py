@@ -31,6 +31,7 @@ import pandas as pd
 import requests
 
 from core.io.atomic import atomic_write_parquet
+from core.services.http_retry import get_with_retry
 
 
 # --------------------------------------------------------------------------- #
@@ -43,10 +44,10 @@ def fetch_paquet(base_url, key, departement, timeout, context="DPPaquetObs"):
     (le header n'est pas répercuté dans les exceptions requests)."""
     url = f"{base_url}/paquet/horaire"
     try:
-        resp = requests.get(url, headers={"apikey": key},
-                            params={"id-departement": departement,
-                                    "format": "json"},
-                            timeout=timeout)
+        resp = get_with_retry(url, headers={"apikey": key},
+                              params={"id-departement": departement,
+                                      "format": "json"},
+                              timeout=timeout)
         resp.raise_for_status()
         payload = resp.json()
     except requests.exceptions.Timeout:

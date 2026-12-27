@@ -58,7 +58,8 @@ sous-systèmes indépendants, reliés uniquement par `config.py` et le parquet :
 │ core/ui/               thème partagé + exécution locale/rendu des logs  │
 │ core/services/         cooldown.py, github_dispatch.py, openmeteo.py    │
 │                        (client API générique : fetch_json, multi-points,│
-│                        Metadata API, repli horloge)                     │
+│                        Metadata API, repli horloge), http_retry.py      │
+│                        (relances bornées sur erreur transitoire)        │
 │ core/io/atomic.py      écriture parquet atomique (pipelines d'apps —    │
 │                        le pipeline canicule garde son inline)           │
 │ core/pipeline/         ensemble_runs.py : persistance générique des     │
@@ -108,7 +109,10 @@ restent intactes.
   `core/testing/`, mêmes commandes qu'avant), `export_project.py` (snapshot
   texte du code pour analyse externe), `migrate.py` (one-off historique de
   rétro-remplissage xlsx → parquet, conservé comme référence — ne plus lancer,
-  passer par l'import ciblé du dashboard).
+  passer par l'import ciblé du dashboard), `mesure_collectes.py` (collectes
+  prévues et exécutées par flux, lecture seule via `gh`), `scheduler/`
+  (planificateur externe Cloudflare Workers : `planning.mjs` table et logique
+  pure, `declencheur.mjs` appel de `workflow_dispatch`, `worker.mjs` entrée).
 - `lancer_dashboard_PC.bat` / `lancer_dashboard_Mac.command` — lanceurs
   double-clic locaux (forcent `WEATHER_LOCAL=1`).
 - `data/backups/` — copies datées du parquet créées avant tout import legacy

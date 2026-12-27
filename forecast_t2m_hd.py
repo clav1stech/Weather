@@ -32,14 +32,59 @@ touche à AUCUN autre fichier de données (ni DB_PATH, ni legacy/).
 
 import os
 import sys
+import time
 import subprocess
 import tempfile
 import datetime as dt
+from email.utils import parsedate_to_datetime
 
 import requests
 import pandas as pd
 
 import config as C
+
+
+# --------------------------------------------------------------------------- #
+#  Relances HTTP — bloc INLINE identique dans les pipelines racine
+# --------------------------------------------------------------------------- #
+def _retry_after_s(resp):
+    """Délai demandé par le serveur (secondes ou date HTTP), 0 si absent."""
+    brut = resp.headers.get("Retry-After", "").strip()
+    if brut.isdigit():
+        return float(brut)
+    try:
+        cible = parsedate_to_datetime(brut)
+        return max((cible - dt.datetime.now(dt.timezone.utc)).total_seconds(), 0.0)
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+
+
+def _get_with_retry(url, *, debut=None, **kwargs):
+    """GET relancé sur erreur TRANSITOIRE seulement (config.HTTP_RETRY_*), sinon
+    dernière réponse ou exception rendue telle quelle : l'échec reste explicite."""
+    debut = time.monotonic() if debut is None else debut
+    for attente in (*C.HTTP_RETRY_WAITS_S, None):
+        resp = erreur = None
+        try:
+            resp = requests.get(url, **kwargs)
+            if resp.status_code not in C.HTTP_RETRY_STATUS:
+                return resp
+            motif = f"HTTP {resp.status_code}"
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError) as exc:
+            erreur, motif = exc, type(exc).__name__
+        demande = _retry_after_s(resp) if resp is not None else 0.0
+        pause = max(attente or 0.0, demande)
+        # Budget total : un job tué par son délai max pourrait l'être en plein envoi.
+        if (attente is None or demande > C.HTTP_RETRY_AFTER_MAX_S
+                or time.monotonic() - debut + pause > C.HTTP_RETRY_BUDGET_S):
+            break
+        # Motif seul : ni URL ni en-têtes, la clé API ne doit jamais être journalisée.
+        print(f"   🔁 {motif} — nouvel essai dans {pause:.0f} s")
+        time.sleep(pause)
+    if erreur is not None:
+        raise erreur
+    return resp
 
 
 # --------------------------------------------------------------------------- #
@@ -57,7 +102,7 @@ def fetch_payload():
         "forecast_days": C.T2M_FORECAST_DAYS,
     }
     try:
-        resp = requests.get(C.T2M_API_URL, params=params, timeout=C.HTTP_TIMEOUT)
+        resp = _get_with_retry(C.T2M_API_URL, params=params, timeout=C.HTTP_TIMEOUT)
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         raise SystemExit(
@@ -187,8 +232,8 @@ def persist(fresh, existing=None):
 #  Miroir vers le magasin externe — double écriture (« sortie de git »)
 # --------------------------------------------------------------------------- #
 # Bloc INLINE identique dans chaque pipeline racine (n'importe jamais core/ ni
-# app/, cf. CLAUDE.md — duplication du motif assumée). git reste SOURCE DE
-# VÉRITÉ : best-effort, JAMAIS bloquant. Activé par WEATHER_STORE_WRITE (CI
+# app/, cf. CLAUDE.md — duplication du motif assumée). Échec PROPAGÉ si
+# WEATHER_STORE_SOURCE est actif (magasin seule copie), sinon journalisé. Activé par WEATHER_STORE_WRITE (CI
 # post-merge) ; absent → pipeline strictement inchangé.
 
 def _gh(args):
@@ -221,8 +266,8 @@ def _same_rows(a, b):
 def mirror_to_store(existing, combined, db_path, time_col):
     """Uploade vers data-store les partitions mensuelles dont l'ensemble de
     lignes a CHANGÉ entre existing et combined (append, et compaction pour les
-    vintages), chacune re-vérifiée. Best-effort, jamais bloquant (git déjà
-    écrit, source de vérité). Signature identique à tous les pipelines racine."""
+    vintages), chacune re-vérifiée. Un échec n'est bloquant que si le magasin
+    est la source de vérité. Signature identique à tous les pipelines racine."""
     try:
         changed = pd.concat([existing, combined]).drop_duplicates(keep=False)
         if changed.empty:
@@ -246,7 +291,10 @@ def mirror_to_store(existing, combined, db_path, time_col):
                 if not _same_rows(pd.read_parquet(back), sub):
                     raise RuntimeError(f"partition {name} divergente après upload")
                 print(f"   🪞 miroir store : {name} ({len(sub):,} lignes) vérifié")
-    except Exception as exc:  # noqa: BLE001 — jamais bloquant en double écriture
+    except Exception as exc:  # noqa: BLE001
+        # Magasin source de vérité : un succès masquerait une collecte perdue.
+        if _store_source_active():
+            raise RuntimeError(f"miroir store échoué, collecte non enregistrée : {exc}") from exc
         print(f"   ⚠️  miroir store échoué (git intact, source de vérité) : {exc}")
 
 
@@ -263,7 +311,7 @@ def mirror_to_store(existing, combined, db_path, time_col):
 # séparément, ce qui permet de valider la lecture en CI réelle alors que git
 # reste committé et source de vérité.
 #
-# Contrairement au miroir, cette lecture est BLOQUANTE : un magasin injoignable
+# Cette lecture est BLOQUANTE : un magasin injoignable
 # doit faire échouer le run, jamais se rabattre sur le parquet du disque (cf.
 # apps/snow/pipeline/store_mirror.load_existing, même règle). Bloc INLINE
 # identique dans chaque pipeline racine (n'importe jamais core/ ni app/).

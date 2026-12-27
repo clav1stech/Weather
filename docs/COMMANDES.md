@@ -90,6 +90,9 @@ python3 -m pytest tests/ -q
 # Chaque fichier est aussi exécutable seul, sans pytest
 python3 tests/test_snow_pipeline.py
 python3 tests/test_hot_cold.py
+
+# Planificateur externe seul (Node, aucun réseau ; déjà inclus dans la suite)
+node --test tools/scheduler/scheduler.test.mjs
 ```
 
 ---
@@ -213,6 +216,21 @@ python3 tools/export_project.py --backup >/dev/null 2>&1 || true
 
 > Le hook capture l'arbre **au moment du commit** ; le travail non commité n'est pas
 > sauvegardé (utiliser `--backup` à la main pour figer un état en cours).
+
+---
+
+## Mesure des collectes (lecture seule, `gh` authentifié)
+
+```sh
+# Prévu, exécuté, créneaux servis, échecs et plus long intervalle sans succès, par flux
+python3 tools/mesure_collectes.py --jours 7
+# Fenêtre fixe (date de fin exclue, UTC), pour comparer avant et après
+python3 tools/mesure_collectes.py --jours 7 --fin 2026-12-27
+# Sortie JSON ; --sans-journaux saute le contrôle « miroir store échoué »
+python3 tools/mesure_collectes.py --jours 7 --json
+```
+
+Déploiement et vérification du planificateur externe : `tools/scheduler/README.md`.
 
 ---
 

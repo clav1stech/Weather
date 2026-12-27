@@ -29,7 +29,7 @@ def can_trigger(state_path: str, cooldown_s: float) -> tuple[bool, float]:
 
 def record_trigger(state_path: str) -> None:
     """Marque l'instant du déclenchement — appelé seulement après un POST
-    réussi (204), jamais avant : un échec ne doit pas consommer le cooldown."""
+    réussi, jamais avant : un échec ne doit pas consommer le cooldown."""
     cooldown.record(state_path)
 
 
@@ -51,7 +51,8 @@ def trigger_workflow(owner: str, repo: str, workflow: str, token: str,
     except requests.RequestException:
         return False, "GitHub Actions injoignable pour le moment — réessayez plus tard."
 
-    if resp.status_code == 204:
+    # 200 (avec l'identifiant du run) ou 204 selon la version de l'API GitHub.
+    if resp.status_code in (200, 204):
         return True, "Collecte lancée."
     if resp.status_code in (401, 403):
         return False, "Déclenchement refusé (permissions insuffisantes côté serveur)."

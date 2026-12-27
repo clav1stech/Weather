@@ -1,0 +1,91 @@
+# Planificateur externe des collectes
+
+> **NE PAS DÉPLOYER avant la livraison du remplacement sûr des partitions**
+> (`docs/DESIGN_remplacement_partitions.md`). Chaque collecte remplace la partition
+> du mois par `gh release upload --clobber`, qui supprime l'ancienne avant d'envoyer
+> la nouvelle. Ce worker multiplierait par environ 7 le nombre de remplacements,
+> donc le risque de perdre le mois en cours.
+
+Le planificateur de GitHub Actions n'exécute qu'une petite partie des lancements prévus.
+Ce worker Cloudflare (offre gratuite) les déclenche à l'heure par `workflow_dispatch`.
+GitHub Actions reste l'exécuteur et l'unique écrivain des données. Les crons GitHub
+restent actifs en secours : un doublon attend son tour (un groupe `concurrency` par flux).
+
+| Cible | Minutes (UTC) | Heures | Par jour |
+|---|---|---|---|
+| `api` | :15 | paires | 12 |
+| `t2m` | :45 | paires | 12 |
+| `snow` | :35 | paires | 12 |
+| `obs` | :20 | toutes | 24 |
+| `snow-obs` | :30 | toutes | 24 |
+| `vintages` | :50 | toutes | 24 |
+| `obs6m` | :10 :25 :40 :55 | toutes | 96 |
+
+La table est dans `planning.mjs`. Toute modification se reporte dans les crons de
+`run_forecast.yml` : un test vérifie que les deux concordent. `legacy`, `both` et `all`
+n'y figurent jamais, le scrape legacy restant manuel.
+
+Limites de l'offre gratuite utilisées ici : 5 crons par compte (un seul consommé),
+10 ms de calcul et 50 requêtes sortantes par passage (3 au plus)
+([documentation](https://developers.cloudflare.com/workers/platform/limits/)).
+
+## 1. Créer le jeton GitHub
+
+GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token :
+
+- **Repository access** : Only select repositories → `weather` ;
+- **Permissions** : Actions → *Read and write*, rien d'autre ;
+- **Expiration** : noter la date dans un agenda, avec un rappel une semaine avant.
+
+Utiliser un jeton **dédié**, distinct du `GITHUB_DISPATCH_TOKEN` de Streamlit : l'un peut
+alors être révoqué sans couper l'autre. À l'expiration, chaque passage échoue en
+`HTTP 401` et seuls les crons GitHub continuent.
+
+## 2. Tester en local
+
+```sh
+node --test tools/scheduler/scheduler.test.mjs
+```
+
+Pour simuler un passage dans l'environnement Cloudflare, sans vrai jeton :
+
+```sh
+cd tools/scheduler
+echo 'GITHUB_TOKEN=faux' > .dev.vars        # ignoré par git
+npx wrangler dev
+# dans un autre terminal : 27/12/2026 00:20 UTC, cible obs
+curl "http://localhost:8787/cdn-cgi/local/scheduled?time=1798330800000"
+```
+
+Résultat attendu : un échec `obs : déclenchement refusé (HTTP 401…)`. Avec un vrai jeton,
+cette commande lancerait une **vraie** collecte.
+
+## 3. Déployer
+
+Seulement une fois le préalable en tête de page levé, et les groupes `concurrency`
+présents sur `main` (le worker cible cette branche).
+
+```sh
+cd tools/scheduler
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put GITHUB_TOKEN        # coller le jeton à l'invite
+```
+
+Les passages situés entre le déploiement et l'ajout du secret échouent, sans conséquence.
+Un changement de cron met jusqu'à 15 minutes à se propager.
+
+## 4. Vérifier
+
+- Cloudflare → Workers & Pages → `weather-scheduler` → Settings → Trigger Events →
+  View events : les 100 derniers passages. Un déclenchement refusé y est en erreur.
+- `npx wrangler tail` : journaux en direct.
+- `gh run list --workflow run_forecast.yml --event workflow_dispatch`
+- `python tools/mesure_collectes.py --jours 7` : prévu et exécuté par flux.
+
+## 5. Désactiver
+
+- **Suspendre** : `crons = []` dans `wrangler.toml`, puis `npx wrangler deploy`.
+- **Supprimer** : `npx wrangler delete`, puis révoquer le jeton dans GitHub.
+
+Les crons GitHub reprennent seuls le relais, avec leur irrégularité.

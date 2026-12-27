@@ -1,0 +1,16 @@
+name = "weather-scheduler"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+# Aucune adresse publique : le worker ne répond qu'à son cron.
+workers_dev = false
+preview_urls = false
+
+# Un seul cron : l'offre gratuite en limite le nombre à 5 par compte.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true
+
+# Le jeton GitHub n'est JAMAIS ici : `wrangler secret put GITHUB_TOKEN`.

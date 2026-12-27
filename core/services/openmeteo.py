@@ -27,13 +27,15 @@ import datetime as dt
 
 import requests
 
+from core.services.http_retry import get_with_retry
+
 
 def fetch_json(url, params, timeout, context="Open-Meteo"):
     """GET JSON avec gestion d'erreurs homogène. Toute erreur réseau/HTTP sort
     en SystemExit explicite : une collecte qui échoue doit échouer franchement
     (le parquet existant reste intact), jamais retourner un payload partiel."""
     try:
-        resp = requests.get(url, params=params, timeout=timeout)
+        resp = get_with_retry(url, params=params, timeout=timeout)
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         raise SystemExit(

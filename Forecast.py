@@ -25,10 +25,12 @@ Aucun scraping HTML : tout passe par l'API. Voir config.py pour les réglages.
 import os
 import re
 import sys
+import time
 import datetime as dt
 import concurrent.futures
 import subprocess
 import tempfile
+from email.utils import parsedate_to_datetime
 
 import requests
 import numpy as np
@@ -168,6 +170,49 @@ def _fetch_all_metadata(models):
 
 
 # --------------------------------------------------------------------------- #
+#  Relances HTTP — bloc INLINE identique dans les pipelines racine
+# --------------------------------------------------------------------------- #
+def _retry_after_s(resp):
+    """Délai demandé par le serveur (secondes ou date HTTP), 0 si absent."""
+    brut = resp.headers.get("Retry-After", "").strip()
+    if brut.isdigit():
+        return float(brut)
+    try:
+        cible = parsedate_to_datetime(brut)
+        return max((cible - dt.datetime.now(dt.timezone.utc)).total_seconds(), 0.0)
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+
+
+def _get_with_retry(url, *, debut=None, **kwargs):
+    """GET relancé sur erreur TRANSITOIRE seulement (config.HTTP_RETRY_*), sinon
+    dernière réponse ou exception rendue telle quelle : l'échec reste explicite."""
+    debut = time.monotonic() if debut is None else debut
+    for attente in (*C.HTTP_RETRY_WAITS_S, None):
+        resp = erreur = None
+        try:
+            resp = requests.get(url, **kwargs)
+            if resp.status_code not in C.HTTP_RETRY_STATUS:
+                return resp
+            motif = f"HTTP {resp.status_code}"
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
+                requests.exceptions.ChunkedEncodingError) as exc:
+            erreur, motif = exc, type(exc).__name__
+        demande = _retry_after_s(resp) if resp is not None else 0.0
+        pause = max(attente or 0.0, demande)
+        # Budget total : un job tué par son délai max pourrait l'être en plein envoi.
+        if (attente is None or demande > C.HTTP_RETRY_AFTER_MAX_S
+                or time.monotonic() - debut + pause > C.HTTP_RETRY_BUDGET_S):
+            break
+        # Motif seul : ni URL ni en-têtes, la clé API ne doit jamais être journalisée.
+        print(f"   🔁 {motif} — nouvel essai dans {pause:.0f} s")
+        time.sleep(pause)
+    if erreur is not None:
+        raise erreur
+    return resp
+
+
+# --------------------------------------------------------------------------- #
 #  Requête API
 # --------------------------------------------------------------------------- #
 def fetch_payload():
@@ -181,7 +226,7 @@ def fetch_payload():
         "forecast_days": C.FORECAST_DAYS,
     }
     try:
-        resp = requests.get(C.API_URL, params=params, timeout=C.HTTP_TIMEOUT)
+        resp = _get_with_retry(C.API_URL, params=params, timeout=C.HTTP_TIMEOUT)
         resp.raise_for_status()
     except requests.exceptions.Timeout:
         raise SystemExit(
@@ -646,9 +691,8 @@ def persist(fresh, existing=None):
 # Mécanisme INLINE : le pipeline racine n'importe jamais core/ ni app/ (la
 # partie critique de collecte garde ses propres implémentations, cf. CLAUDE.md),
 # d'où la petite duplication de split-par-mois / same_rows / appels gh.
-# En double écriture (Phase 1, docs/DESIGN_sortie_git.md) git reste la SOURCE DE
-# VÉRITÉ : le miroir est best-effort, JAMAIS bloquant — la collecte et persist()
-# ont déjà réussi côté git, un échec du miroir est journalisé et non propagé.
+# WEATHER_STORE_SOURCE actif (CI) : le magasin est la seule copie, un échec du
+# miroir est PROPAGÉ. Sans lui, le parquet local fait foi : échec journalisé.
 # Activé uniquement si WEATHER_STORE_WRITE est positionné (CI post-merge) ;
 # absent → pipeline strictement inchangé.
 
@@ -686,8 +730,8 @@ def mirror_to_store(existing, combined, db_path, time_col):
     """Uploade vers le release `data-store` les partitions mensuelles dont
     l'ensemble de lignes a CHANGÉ entre `existing` et `combined` (le préfixe
     d'asset se déduit du basename de `db_path`, la partition du mois de
-    `time_col`), chacune re-téléchargée et comparée à sa tranche. Encapsulé pour
-    ne JAMAIS faire échouer le pipeline (git déjà écrit, source de vérité).
+    `time_col`), chacune re-téléchargée et comparée à sa tranche. Un échec
+    n'est bloquant que si le magasin est la source de vérité.
     Signature générique identique dans tous les pipelines racine."""
     try:
         changed = pd.concat([existing, combined]).drop_duplicates(keep=False)
@@ -712,7 +756,10 @@ def mirror_to_store(existing, combined, db_path, time_col):
                 if not _same_rows(pd.read_parquet(back), sub):
                     raise RuntimeError(f"partition {name} divergente après upload")
                 print(f"   🪞 miroir store : {name} ({len(sub):,} lignes) vérifié")
-    except Exception as exc:  # noqa: BLE001 — jamais bloquant en double écriture
+    except Exception as exc:  # noqa: BLE001
+        # Magasin source de vérité : un succès masquerait une collecte perdue.
+        if _store_source_active():
+            raise RuntimeError(f"miroir store échoué, collecte non enregistrée : {exc}") from exc
         print(f"   ⚠️  miroir store échoué (git intact, source de vérité) : {exc}")
 
 
@@ -729,7 +776,7 @@ def mirror_to_store(existing, combined, db_path, time_col):
 # séparément, ce qui permet de valider la lecture en CI réelle alors que git
 # reste committé et source de vérité.
 #
-# Contrairement au miroir, cette lecture est BLOQUANTE : un magasin injoignable
+# Cette lecture est BLOQUANTE : un magasin injoignable
 # doit faire échouer le run, jamais se rabattre sur le parquet du disque (cf.
 # apps/snow/pipeline/store_mirror.load_existing, même règle).
 
@@ -843,8 +890,8 @@ def main():
     print(f"✅ Base mise à jour : {len(combined):,} lignes · {n_runs} run(s) modèle archivés")
     print(f"   → {C.DB_PATH}")
 
-    # Double écriture vers le magasin externe (git déjà écrit, source de vérité) —
-    # actif uniquement si WEATHER_STORE_WRITE positionné. Seules les partitions
+    # Écriture dans le magasin externe, active uniquement si WEATHER_STORE_WRITE
+    # est positionné. Seules les partitions
     # dont le contenu a changé sont ré-uploadées ; les mois clos restent intacts.
     if os.environ.get("WEATHER_STORE_WRITE", "").strip().lower() not in ("", "0", "false"):
         mirror_to_store(existing, combined, C.DB_PATH, "run_date")

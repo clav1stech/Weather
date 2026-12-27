@@ -13,6 +13,7 @@ import os
 import shutil
 
 from core.store.base import Asset
+from core.store.partition import parse_partition_name
 
 
 class LocalDirStore:
@@ -52,7 +53,7 @@ class LocalDirStore:
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
         shutil.copy2(src, dest)
 
-    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = False) -> None:
         # .tmp adjacent puis os.replace : remplacement atomique, jamais d'asset
         # à moitié écrit (même invariant que core/io/atomic.py).
         dst = self._path(name)
@@ -61,6 +62,14 @@ class LocalDirStore:
         tmp = dst + ".tmp"
         shutil.copy2(src, tmp)
         os.replace(tmp, dst)
+
+    def prepare(self, prefix: str) -> "list[Asset]":
+        return [a for a in self.list(prefix)
+                if (parse_partition_name(a.name) or ("",))[0] == prefix]
+
+    def replace(self, name: str, src: str, verify) -> None:
+        verify(src)
+        self.upload(name, src, overwrite=True)
 
     def delete(self, name: str) -> None:
         p = self._path(name)

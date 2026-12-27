@@ -71,11 +71,11 @@ class DataStore(Protocol):
         ...
     def download(self, name: str, dest: str) -> None:  # → fichier local
         ...
-    def upload(self, name: str, src: str) -> None:     # remplace si existe (--clobber)
+    def upload(self, name: str, src: str) -> None:     # lève si existe (cf. replace)
         ...
 ```
 
-- `core/store/github.py` : implémentation via `gh release download/upload --clobber`
+- `core/store/github.py` : implémentation via `gh`, remplacement par `magasin_partitions.py`
   (CLI déjà présent en CI) ou l'API REST GitHub. Release cible = `data-store`.
 - Bascule éventuelle vers R2/B2 = **remplacer ce seul module** (`store_r2.py`) + poser
   2 secrets. Le **format parquet et le nommage des partitions sont identiques** quel que

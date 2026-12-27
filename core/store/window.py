@@ -39,7 +39,7 @@ def _partitions(store, prefix) -> dict:
     """{clé mois: nom d'asset} du flux, à préfixe STRICTEMENT égal
     (`db_megeve` ne doit pas attraper `db_megeve_hd`)."""
     out = {}
-    for a in store.list(prefix):
+    for a in store.prepare(prefix):
         parsed = parse_partition_name(a.name)
         if parsed and parsed[0] == prefix:
             out[parsed[1]] = a.name

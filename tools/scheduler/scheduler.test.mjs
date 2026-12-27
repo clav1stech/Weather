@@ -37,6 +37,7 @@ test("24 h : le nombre exact de lancements par cible", () => {
   for (const cible of passages24h().flat()) compte[cible] = (compte[cible] ?? 0) + 1;
   assert.deepEqual(compte, {
     api: 12, t2m: 12, snow: 12, obs: 24, "snow-obs": 24, vintages: 24, obs6m: 96,
+    sauvegarde: 4,
   });
 });
 
@@ -59,7 +60,7 @@ test("la table reprend les crons de secours et les cibles du workflow", () => {
   const options = WORKFLOW.match(/options: \[(both,[^\]]+)\]/)[1].split(", ");
   for (const { cible, minutes, pasHeures } of PLANNING) {
     assert.ok(options.includes(cible), cible);
-    const cron = `${minutes.join(",")} ${pasHeures === 2 ? "*/2" : "*"} * * *`;
+    const cron = `${minutes.join(",")} ${pasHeures === 1 ? "*" : `*/${pasHeures}`} * * *`;
     assert.ok(WORKFLOW.includes(`- cron: '${cron}'`), `${cible} : ${cron}`);
   }
 });

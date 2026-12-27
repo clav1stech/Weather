@@ -1,10 +1,9 @@
 # Planificateur externe des collectes
 
-> **NE PAS DÉPLOYER avant la livraison du remplacement sûr des partitions**
-> (`docs/DESIGN_remplacement_partitions.md`). Chaque collecte remplace la partition
-> du mois par `gh release upload --clobber`, qui supprime l'ancienne avant d'envoyer
-> la nouvelle. Ce worker multiplierait par environ 7 le nombre de remplacements,
-> donc le risque de perdre le mois en cours.
+> **Ne déployer qu'une fois la 3.2.1 sur `main`**, avec des collectes vertes sur chaque
+> flux et une première sauvegarde. Les versions antérieures suppriment la partition du
+> mois avant d'envoyer la nouvelle, et ce worker multiplie par environ 7 le nombre de
+> remplacements.
 
 Le planificateur de GitHub Actions n'exécute qu'une petite partie des lancements prévus.
 Ce worker Cloudflare (offre gratuite) les déclenche à l'heure par `workflow_dispatch`.
@@ -20,6 +19,7 @@ restent actifs en secours : un doublon attend son tour (un groupe `concurrency` 
 | `snow-obs` | :30 | toutes | 24 |
 | `vintages` | :50 | toutes | 24 |
 | `obs6m` | :10 :25 :40 :55 | toutes | 96 |
+| `sauvegarde` | :05 | 0, 6, 12, 18 | 4 |
 
 La table est dans `planning.mjs`. Toute modification se reporte dans les crons de
 `run_forecast.yml` : un test vérifie que les deux concordent. `legacy`, `both` et `all`

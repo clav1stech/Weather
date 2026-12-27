@@ -362,6 +362,8 @@ DB_VINTAGE_PATH = os.path.join(DATA_DIR, "database_paris_montsouris_vintages.par
 # app/data/store.py (LocalDirStore pour tests/dev, GitHubReleaseStore en prod).
 STORE_REPO = "clav1stech/Weather"    # owner/nom du dépôt portant le release
 STORE_TAG = "data-store"             # release dédié aux assets de données (hors versions)
+STORE_BACKUP_TAG = "data-store-sauvegarde"   # copies datées (tools/sauvegarde_magasin.py)
+STORE_BACKUP_DAYS = 14               # au-delà, seule la dernière copie de chaque mois reste
 STORE_PREFIX = "database_paris"      # préfixe des partitions du flux d'ensemble principal
 # Cache local des partitions téléchargées, clé par etag : un mois clos (immuable)
 # n'est téléchargé qu'une fois ; seul le mois courant se re-télécharge à chaque

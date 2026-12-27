@@ -10,12 +10,15 @@ SANS authentification. L'ÉCRITURE reste au pipeline via `gh`
 Un token (GITHUB_TOKEN/GH_TOKEN) est utilisé s'il est présent (relève la limite
 de débit de l'API à 5000/h au lieu de 60/h), mais n'est jamais requis."""
 
+import hashlib
 import os
 import time
 
 import requests
+from requests import HTTPError
 
 from core.store.base import Asset
+from core.store.magasin_partitions import ANCIEN
 
 _API = "https://api.github.com"
 
@@ -37,6 +40,10 @@ def reset_release_cache():
     _REL_CACHE.clear()
 
 
+class _Perime(RuntimeError):
+    """Contenu reçu différent de celui qu'annonce la liste."""
+
+
 class GitHubReleaseHttpStore:
     """`repo` = « owner/nom », `tag` = release porteur des assets."""
 
@@ -52,57 +59,91 @@ class GitHubReleaseHttpStore:
             h["Authorization"] = f"Bearer {self.token}"
         return h
 
-    def _release(self):
+    def _release(self, frais=False):
         """JSON du release (métadonnées + assets), ou None si absent (404 →
         magasin pas encore amorcé). Mémoïsé au niveau PROCESSUS avec TTL : tous
         les flux d'un rerun ne déclenchent qu'un appel API, préservant le quota
-        anonyme."""
+        anonyme.
+
+        `frais` : adresse unique, GitHub servant sinon à un lecteur anonyme une
+        réponse vieille de 60 s au plus."""
         key = (self.repo, self.tag)
         hit = _REL_CACHE.get(key)
-        if hit is not None and time.monotonic() - hit[0] < _REL_TTL:
+        if not frais and hit is not None and time.monotonic() - hit[0] < _REL_TTL:
             return hit[1]
-        url = f"{_API}/repos/{self.repo}/releases/tags/{self.tag}"
+        url = f"{_API}/repos/{self.repo}/releases/tags/{self.tag}" \
+            + (f"?frais={time.time_ns()}" if frais else "")
         r = requests.get(url, headers=self._headers(), timeout=self.timeout)
         data = None if r.status_code == 404 else (r.raise_for_status() or r.json())
         _REL_CACHE[key] = (time.monotonic(), data)
         return data
 
+    def _assets(self, frais=False) -> dict:
+        """{nom servi: asset}. Pendant un remplacement, une partition absente est
+        servie par sa version précédente (`N.ancien`), complète et vérifiée —
+        sinon le dashboard se replierait sur le parquet gelé de git."""
+        bruts = {a.get("name", ""): a for a in (self._release(frais) or {}).get("assets", [])}
+        servis = dict(bruts)
+        for name, a in bruts.items():
+            if name.endswith(ANCIEN):
+                servis.setdefault(name.removesuffix(ANCIEN), a)
+        return servis
+
     def list(self, prefix: str = "") -> list[Asset]:
-        rel = self._release()
-        if not rel:
-            return []
-        out = []
-        for a in rel.get("assets", []):
-            name = a.get("name", "")
-            if not name.startswith(prefix):
-                continue
-            # updated_at = jeton de changement (etag) ; size en octets.
-            out.append(Asset(name, int(a.get("size", 0)), str(a.get("updated_at", ""))))
-        return sorted(out, key=lambda x: x.name)
+        # updated_at = jeton de changement (etag) ; size en octets. L'id s'y
+        # ajoute pour N.ancien : jamais la même clé de cache que N.
+        return sorted(
+            (Asset(name, int(a.get("size", 0)), str(a.get("updated_at", ""))
+                   + ("" if a.get("name") == name else f"-{a.get('id')}"))
+             for name, a in self._assets().items() if name.startswith(prefix)),
+            key=lambda x: x.name)
 
     def download(self, name: str, dest: str) -> None:
-        rel = self._release()
-        url = None
-        for a in (rel or {}).get("assets", []):
-            if a.get("name") == name:
-                url = a.get("browser_download_url")
-                break
-        if not url:
+        try:
+            self._download(name, dest)
+        except (HTTPError, FileNotFoundError, _Perime) as e:
+            # Nom absent, 404 ou contenu inattendu : liste périmée par un remplacement.
+            if isinstance(e, HTTPError) and (
+                    e.response is None or e.response.status_code != 404):
+                raise
+            self._download(name, dest, frais=True)
+
+    def _download(self, name: str, dest: str, frais: bool = False) -> None:
+        """Adresse publique d'abord (hors quota d'API). Elle peut servir quelques
+        secondes l'ANCIEN contenu après un remplacement : l'empreinte est contrôlée,
+        et tout écart fait relire par identifiant. Sans ce contrôle, le vieux
+        contenu resterait en cache sous l'etag de la nouvelle version."""
+        a = self._assets(frais).get(name)
+        if not a or not a.get("browser_download_url"):
             raise FileNotFoundError(
                 f"Asset introuvable sur le release {self.tag} : {name}")
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
-        # L'URL de download redirige vers un stockage d'objets (non soumis à la
-        # limite de débit de l'API) : le gros du trafic n'entame pas le quota.
-        with requests.get(url, headers=self._headers(), stream=True,
-                          timeout=self.timeout) as r:
+        tmp = dest + ".part"
+        try:
+            if self._recevoir(a["browser_download_url"], self._headers(), tmp, a):
+                os.replace(tmp, dest)  # atomique, jamais de fichier partiel
+                return
+        except HTTPError:
+            if not a.get("url"):
+                raise
+        if a.get("url") and self._recevoir(
+                a["url"], self._headers() | {"Accept": "application/octet-stream"}, tmp, a):
+            os.replace(tmp, dest)
+            return
+        raise _Perime(f"{name} : contenu reçu différent de l'attendu")
+
+    def _recevoir(self, url, headers, tmp, a) -> bool:
+        """Télécharge vers `tmp` ; True si le contenu est celui annoncé."""
+        h = hashlib.sha256()
+        with requests.get(url, headers=headers, stream=True, timeout=self.timeout) as r:
             r.raise_for_status()
-            tmp = dest + ".part"
             with open(tmp, "wb") as f:
                 for chunk in r.iter_content(chunk_size=1 << 20):
                     f.write(chunk)
-            os.replace(tmp, dest)  # remplacement atomique, jamais de fichier partiel
+                    h.update(chunk)
+        return a.get("digest") in (None, "", "sha256:" + h.hexdigest())
 
-    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = False) -> None:
         raise NotImplementedError(
             "GitHubReleaseHttpStore est en lecture seule (écriture via gh, "
             "core/store/github.py, côté pipeline).")

@@ -6,6 +6,7 @@ Fonctions pures de partition + magasin local (fichiers) + magasin GitHub (CLI
 `gh` mockée, aucun réseau). Chemins temporaires uniquement — ne touche JAMAIS
 aux vraies bases. Exécutable sans pytest : `python tests/test_store.py`."""
 
+import hashlib
 import io
 import os
 import subprocess
@@ -123,7 +124,7 @@ def test_local_store_etag_changes_with_content():
         store.upload("x_2026-07.parquet", a)
         e1 = store.list()[0].etag
         _df(["2026-07-01"], vals=[2]).to_parquet(a, index=False)
-        store.upload("x_2026-07.parquet", a)  # remplace en place
+        store.upload("x_2026-07.parquet", a, overwrite=True)  # remplace en place
         e2 = store.list()[0].etag
         assert e1 != e2  # jeton de changement effectif → invalide le cache
         assert len(store.list()) == 1  # remplacement, pas d'accumulation
@@ -200,7 +201,7 @@ def test_github_upload_stages_file_under_asset_name():
         staged = upload_calls[0][3]  # gh release upload <tag> <fichier> --clobber
         # L'asset est nommé d'après le basename → doit être le nom cible.
         assert os.path.basename(staged) == "database_paris_2026-07.parquet"
-        assert "--clobber" in upload_calls[0]
+        assert "--clobber" not in upload_calls[0]
 
 
 def test_github_ensure_release_creates_when_absent():
@@ -285,6 +286,84 @@ def test_http_list_and_download_anonymous():
             store.download("database_paris_2026-07.parquet", dest)
             assert P.same_rows(pd.read_parquet(dest), df)
         assert fake.api_calls == 1  # _release mémoïsé : list + download = 1 appel API
+    finally:
+        GH_HTTP.requests = orig
+
+
+def test_http_sert_la_version_precedente_pendant_un_remplacement():
+    n = "database_paris_2026-07.parquet"
+    ancien = {"id": 7, "name": n + ".ancien", "size": 3, "updated_at": "A",
+              "browser_download_url": "https://dl/ancien"}
+    autres = [{"id": 8, "name": n + ".nouveau", "size": 3, "updated_at": "B",
+               "browser_download_url": "https://dl/nouveau"}]
+    orig, _ = _with_fake_http({"assets": [ancien, *autres]}, {"https://dl/ancien": b"old"})
+    try:
+        store = GH_HTTP.GitHubReleaseHttpStore("owner/repo")
+        assert [a.etag for a in store.list() if a.name == n] == ["A-7"]
+        with tempfile.TemporaryDirectory() as tmp:
+            store.download(n, os.path.join(tmp, "o"))
+            assert open(os.path.join(tmp, "o"), "rb").read() == b"old"
+    finally:
+        GH_HTTP.requests = orig
+
+
+def test_http_contenu_perime_relu_par_identifiant():
+    n = "database_paris_2026-07.parquet"
+    rel = {"assets": [{"id": 1, "name": n, "size": 4, "updated_at": "B",
+                       "digest": "sha256:" + hashlib.sha256(b"neuf").hexdigest(),
+                       "browser_download_url": "https://dl/nom", "url": "https://api/1"}]}
+    contenus = {"https://dl/nom": b"vieux", "https://api/1": b"neuf"}
+    orig, _ = _with_fake_http(rel, contenus)
+    try:
+        store = GH_HTTP.GitHubReleaseHttpStore("owner/repo")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = os.path.join(tmp, "o")
+            store.download(n, dest)
+            assert open(dest, "rb").read() == b"neuf"
+            os.remove(dest)
+            contenus["https://api/1"] = b"vieux"
+            try:
+                store.download(n, dest)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("un contenu inattendu doit lever")
+            assert not os.path.exists(dest)
+    finally:
+        GH_HTTP.requests = orig
+
+
+def test_http_404_relit_la_liste_une_seule_fois():
+    from requests import HTTPError
+    n = "database_paris_2026-07.parquet"
+    rel = {"assets": [{"id": 1, "name": n, "size": 1, "updated_at": "A",
+                       "browser_download_url": "https://dl/x"}]}
+    orig, fake = _with_fake_http(rel, {"https://dl/x": b"ok"})
+    servir, refus = fake.get, []
+
+    class Absent(_FakeResp):
+        def raise_for_status(self):
+            raise HTTPError(response=self)
+
+    def get(url, **kw):
+        if "/releases/tags/" not in url and len(refus) < limite:
+            refus.append(url)
+            return Absent(status=404)
+        return servir(url, **kw)
+    fake.get = get
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            store, limite = GH_HTTP.GitHubReleaseHttpStore("owner/repo"), 1
+            store.download(n, os.path.join(tmp, "o"))
+            assert fake.api_calls == 2
+            limite = 9
+            try:
+                store.download(n, os.path.join(tmp, "o"))
+            except HTTPError:
+                pass
+            else:
+                raise AssertionError("un 404 persistant doit lever")
+            assert len(refus) == 3
     finally:
         GH_HTTP.requests = orig
 
@@ -380,10 +459,16 @@ def test_github_upload_without_overwrite_omits_clobber():
     with tempfile.NamedTemporaryFile(delete=False) as f:
         pass
     try:
-        store.upload("x_2026-07.parquet", f.name, overwrite=False)
-        assert "--clobber" not in appels[-1]
         store.upload("x_2026-07.parquet", f.name)
-        assert "--clobber" in appels[-1]
+        assert "--clobber" not in appels[-1]
+        n = len(appels)
+        try:
+            store.upload("x_2026-07.parquet", f.name, overwrite=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("l'écrasement direct doit être refusé")
+        assert len(appels) == n
     finally:
         os.remove(f.name)
 

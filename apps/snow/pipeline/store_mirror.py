@@ -65,7 +65,7 @@ def load_existing(db_path, schema, fallback):
     store = _store()
     frames = []
     with tempfile.TemporaryDirectory() as tmp:
-        for a in sorted(store.list(prefix), key=lambda x: x.name):
+        for a in sorted(store.prepare(prefix), key=lambda x: x.name):
             parsed = parse_partition_name(a.name)
             if not parsed or parsed[0] != prefix:  # préfixe EXACT
                 continue

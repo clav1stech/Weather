@@ -141,7 +141,7 @@ def test_mirror_raises_on_store_failure():
         def list(self, prefix=""):
             raise RuntimeError("magasin injoignable")
 
-        def upload(self, name, src):
+        def replace(self, name, src, verify):
             raise RuntimeError("magasin injoignable")
 
         def download(self, name, dest):

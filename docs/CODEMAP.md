@@ -126,9 +126,13 @@ restent intactes.
   texte du code pour analyse externe), `migrate.py` (one-off historique de
   rétro-remplissage xlsx → parquet, conservé comme référence — ne plus lancer,
   passer par l'import ciblé du dashboard), `mesure_collectes.py` (collectes
-  prévues et exécutées par flux, lecture seule via `gh`), `scheduler/`
+  prévues et exécutées par flux, lecture seule via `gh`), `sauvegarde_magasin.py`
+  (copies datées du magasin, sur GitHub ou sur le PC), `scheduler/`
   (planificateur externe Cloudflare Workers : `planning.mjs` table et logique
   pure, `declencheur.mjs` appel de `workflow_dispatch`, `worker.mjs` entrée).
+- `magasin_partitions.py` — remplacement sûr des partitions du magasin, importé par les
+  5 pipelines racine ; copie identique dans `core/store/` pour la neige
+  (`docs/DESIGN_remplacement_partitions.md`).
 - `lancer_dashboard_PC.bat` / `lancer_dashboard_Mac.command` — lanceurs
   double-clic locaux (forcent `WEATHER_LOCAL=1`).
 - `data/backups/` — copies datées du parquet créées avant tout import legacy

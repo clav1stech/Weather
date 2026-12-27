@@ -234,6 +234,28 @@ Déploiement et vérification du planificateur externe : `tools/scheduler/README
 
 ---
 
+## Sauvegarde et restauration du magasin (`gh` authentifié)
+
+```sh
+# Copie complète et vérifiée sur ce PC (data/backups/magasin_<date>/, hors git)
+python3 tools/sauvegarde_magasin.py --local
+# Copie datée sur GitHub, comme le job quotidien
+python3 tools/sauvegarde_magasin.py
+# Copies disponibles
+gh release view data-store-sauvegarde --json assets --jq '.assets[].name'
+```
+
+**Restaurer une partition disparue** (la collecte s'arrête sur « partition(s) perdue(s) ») :
+retirer le préfixe de date, puis envoyer SANS `--clobber`. L'envoi échoue si la partition
+existe encore.
+
+```sh
+gh release download data-store-sauvegarde --pattern '2026-12-27__database_paris_2026-12.parquet' --output database_paris_2026-12.parquet
+gh release upload data-store database_paris_2026-12.parquet
+```
+
+---
+
 ## Utilitaires ponctuels
 
 ```sh

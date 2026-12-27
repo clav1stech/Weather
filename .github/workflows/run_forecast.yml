@@ -34,15 +34,18 @@ on:
     # Observations Météo-France Alpes du Nord (flux annexe neige) : toutes les
     # heures, même cadence que les observations Paris — créneau :30 libre.
     - cron: '30 * * * *'
+    # Sauvegarde du magasin : une copie par jour suffit, les passages suivants
+    # rattrapent un créneau sauté par GitHub.
+    - cron: '5 */6 * * *'
     # Plus de rollover hot/cold neige : le partitionnement mensuel du magasin
     # fige un mois clos de lui-même (« rollover implicite »,
     # docs/DESIGN_sortie_git.md §5).
   workflow_dispatch:
     inputs:
       target:
-        description: "Job(s) à lancer (both = api + legacy ; t2m = Tx/Tn HD seul ; obs = observations MF horaires ; obs6m = observations 6 min ; vintages = prévision Montsouris 15 min ; snow = flux prévision neige Megève ; snow-ensemble / snow-hd = un seul flux neige ; snow-obs = observations Alpes du Nord ; all = tous les flux)"
+        description: "Job(s) à lancer (both = api + legacy ; t2m = Tx/Tn HD seul ; obs = observations MF horaires ; obs6m = observations 6 min ; vintages = prévision Montsouris 15 min ; snow = flux prévision neige Megève ; snow-ensemble / snow-hd = un seul flux neige ; snow-obs = observations Alpes du Nord ; sauvegarde = copie du magasin ; all = tous les flux, hors sauvegarde)"
         type: choice
-        options: [both, api, legacy, t2m, obs, obs6m, vintages, snow, snow-ensemble, snow-hd, snow-obs, rollover-canicule, all]
+        options: [both, api, legacy, t2m, obs, obs6m, vintages, snow, snow-ensemble, snow-hd, snow-obs, sauvegarde, rollover-canicule, all]
         default: both
       canicule_rollover_execute:
         description: "rollover-canicule uniquement : 'execute' pour écrire réellement (défaut : dry-run sans aucune écriture)"
@@ -68,7 +71,7 @@ jobs:
     concurrency:
       group: collecte-api
       cancel-in-progress: false
-    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    # Large : un job tué pendant l'envoi au magasin perd son lot.
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -108,7 +111,7 @@ jobs:
     concurrency:
       group: collecte-t2m
       cancel-in-progress: false
-    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    # Large : un job tué pendant l'envoi au magasin perd son lot.
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -147,7 +150,7 @@ jobs:
     concurrency:
       group: collecte-obs
       cancel-in-progress: false
-    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    # Large : un job tué pendant l'envoi au magasin perd son lot.
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -187,7 +190,7 @@ jobs:
     concurrency:
       group: collecte-obs6m
       cancel-in-progress: false
-    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    # Large : un job tué pendant l'envoi au magasin perd son lot.
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -229,7 +232,7 @@ jobs:
     concurrency:
       group: collecte-vintages
       cancel-in-progress: false
-    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    # Large : un job tué pendant l'envoi au magasin perd son lot.
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -375,7 +378,7 @@ jobs:
     concurrency:
       group: collecte-snow-obs
       cancel-in-progress: false
-    # Large : un job tué pendant l'envoi au magasin peut perdre la partition.
+    # Large : un job tué pendant l'envoi au magasin perd son lot.
     timeout-minutes: 30
     steps:
       - name: Checkout Repository
@@ -396,6 +399,34 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python apps/snow/pipeline/fetch_observations.py
+
+  sauvegarde-magasin:
+    # Copie datée des partitions modifiées vers le release data-store-sauvegarde.
+    # Ne modifie jamais data-store. Rouge si une partition a disparu ou rétréci.
+    if: |
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'sauvegarde') ||
+      github.event.schedule == '5 */6 * * *'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: sauvegarde-magasin
+      cancel-in-progress: false
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v3
+
+      - name: Setup Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install pandas pyarrow
+
+      - name: Backup Data Store
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/sauvegarde_magasin.py
 
   check-snow-freshness:
     # SENTINELLE du magasin neige, séparée de fetch-snow : un runner tué ou un

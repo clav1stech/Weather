@@ -1,8 +1,8 @@
 # Design — Remplacement sûr des partitions du magasin
 
-> Statut : **proposition à valider**, aucun code écrit. Préalable au déploiement du
-> planificateur externe (`tools/scheduler/`), qui multiplierait par environ 7 le nombre
-> de remplacements.
+> Statut : **réalisé en 3.2.1** (`magasin_partitions.py`, `tools/sauvegarde_magasin.py`),
+> essayé sur un release jetable. Préalable au déploiement du planificateur externe
+> (`tools/scheduler/`), qui multiplie par environ 7 le nombre de remplacements.
 
 ## 1. Problème
 
@@ -120,8 +120,9 @@ réussie du mois et jamais réécrit.
 
 - Contrôle fait **avant** de lire l'existant, après la reprise du §4, puis confirmé par
   deux relectures espacées de quelques secondes (la liste peut avoir du retard).
-- Les mois clos se contrôlent sans témoin : un trou entre deux mois présents est une
-  anomalie. Seuls les témoins des deux derniers mois sont donc conservés, soit 22 assets
+- Le témoin contient la liste des mois connus du flux : un mois clos perdu se voit aussi,
+  alors qu'un mois sans aucune donnée (PE-ARPEGE sous quota) reste normal. Seuls les
+  témoins des deux derniers mois sont conservés, soit 22 assets
   au plus pour 11 flux (limite GitHub : 1 000 assets par release, 64 aujourd'hui).
 - **Toute consultation doit être stricte** : une erreur réseau ne doit pas passer pour une
   liste vide. `GitHubReleaseStore.list` renvoie `[]` sur erreur ; l'option `strict=True`
@@ -155,7 +156,7 @@ Les scripts racine n'importent jamais `core/`. Deux options :
 - **B : copie inline** dans chaque script, comme le miroir actuel : 5 copies identiques à
   maintenir, garanties par un test.
 
-Dans les deux cas, `persist`, la fraîcheur et la complétude ne changent pas.
+Retenu : l'option A, avec deux fichiers identiques vérifiés par un test. `persist`, la fraîcheur et la complétude ne changent pas.
 
 ## 9. Preuves exigées avant livraison
 
@@ -183,9 +184,21 @@ Dans les deux cas, `persist`, la fraîcheur et la complétude ne changent pas.
   le sont pas) : elles visent à figer les assets.
 - Une suppression manuelle de `N`, de ses copies **et** de son témoin reste indétectable.
 
-## 11. À valider
+## 11. Constats de l'essai réel (27/12/2026)
 
-1. La procédure à trois noms et la reprise (§3 et §4).
-2. Le témoin mensuel et l'arrêt bloquant sur partition perdue (§6).
-3. L'emplacement du code : option A ou B (§8).
-4. L'essai réel sur un release jetable (§9).
+- Renommer conserve l'identifiant et l'empreinte, et change `updated_at`. Un nom occupé
+  est refusé (422), au renommage comme à l'envoi.
+- **L'adresse publique d'un nom peut servir l'ancien contenu quelques secondes** après un
+  remplacement. Pipelines : lecture par identifiant. Dashboard : empreinte contrôlée.
+- Sans jeton, la liste du release peut avoir 60 s de retard. Le dashboard demande une liste
+  fraîche quand un fichier ne correspond plus.
+- Au-delà de 100 assets, les trois façons de lister sont complètes.
+- Durée d'une lecture suivie d'un remplacement : 7 à 22 s, et 28 s pour 31 Mo.
+
+## 12. Garde-fous ajoutés
+
+- Refus d'écrire un lot où manquent un run, une heure ou une station déjà stockés, ou un flux
+  qui n'a pas été lu dans le magasin.
+- Sauvegarde quotidienne dans `data-store-sauvegarde` : une version par jour et par partition
+  modifiée, 14 jours, puis la dernière de chaque mois. Alerte si une partition disparaît ou
+  perd plus de la moitié de sa taille.

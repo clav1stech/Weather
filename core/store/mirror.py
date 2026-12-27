@@ -23,6 +23,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 
+from core.store.magasin_partitions import refuser_perte
 from core.store.partition import partition_name, same_rows, split_by_month
 
 
@@ -91,6 +92,7 @@ def mirror_to_store(store, existing, combined, db_path, time_col, *, log=print,
             raise RuntimeError(
                 f"mois modifié(s) non chargé(s) en entier : {', '.join(outside)} "
                 "— aucun upload")
+    refuser_perte(existing, combined, time_col)
     prefix = os.path.splitext(os.path.basename(db_path))[0]
     c_month = _month_codes(combined, time_col)
     with tempfile.TemporaryDirectory() as tmp:
@@ -101,11 +103,11 @@ def mirror_to_store(store, existing, combined, db_path, time_col, *, log=print,
             name = partition_name(prefix, key)
             path = os.path.join(tmp, name)
             sub.to_parquet(path, index=False)
-            store.upload(name, path)
-            back = os.path.join(tmp, "back_" + name)
-            store.download(name, back)
-            if not same_rows(pd.read_parquet(back), sub):
-                raise RuntimeError(f"partition {name} divergente après upload")
+
+            def verify(copy, expected=sub):
+                if not same_rows(pd.read_parquet(copy), expected):
+                    raise RuntimeError("partition divergente après envoi")
+            store.replace(name, path, verify)
             log(f"   🪞 miroir store : {name} ({len(sub):,} lignes) vérifié")
             done.append(name)
     return done

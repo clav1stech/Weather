@@ -28,7 +28,6 @@ import sys
 import time
 import datetime as dt
 import concurrent.futures
-import subprocess
 import tempfile
 from email.utils import parsedate_to_datetime
 
@@ -37,6 +36,7 @@ import numpy as np
 import pandas as pd
 
 import config as C
+import magasin_partitions as MP
 
 
 # --------------------------------------------------------------------------- #
@@ -690,28 +690,16 @@ def persist(fresh, existing=None):
 # --------------------------------------------------------------------------- #
 # Mécanisme INLINE : le pipeline racine n'importe jamais core/ ni app/ (la
 # partie critique de collecte garde ses propres implémentations, cf. CLAUDE.md),
-# d'où la petite duplication de split-par-mois / same_rows / appels gh.
+# d'où la petite duplication de split-par-mois / same_rows. Les accès au
+# magasin passent par magasin_partitions.py : jamais de `gh … --clobber` ici.
 # WEATHER_STORE_SOURCE actif (CI) : le magasin est la seule copie, un échec du
 # miroir est PROPAGÉ. Sans lui, le parquet local fait foi : échec journalisé.
 # Activé uniquement si WEATHER_STORE_WRITE est positionné (CI post-merge) ;
 # absent → pipeline strictement inchangé.
 
-def _gh(args):
-    """`gh <args> --repo STORE_REPO`, stdout capturé, lève sur échec."""
-    return subprocess.run(["gh", *args, "--repo", C.STORE_REPO],
-                          check=True, text=True, capture_output=True).stdout
-
-
-def _ensure_store_release():
-    """Crée le release porteur des partitions s'il manque (idempotent)."""
-    try:
-        _gh(["release", "view", C.STORE_TAG, "--json", "tagName"])
-    except subprocess.CalledProcessError:
-        _gh(["release", "create", C.STORE_TAG,
-             "--title", "Données — partitions parquet (hors git)",
-             "--notes", "Magasin de données du pipeline météo (cf. "
-                        "docs/DESIGN_sortie_git.md). Ne pas supprimer.",
-             "--latest=false"])
+def _release():
+    """Release porteur des partitions — remplacé par un faux dans les tests."""
+    return MP.ReleaseGh(C.STORE_REPO, C.STORE_TAG)
 
 
 def _same_rows(a, b):
@@ -740,7 +728,8 @@ def mirror_to_store(existing, combined, db_path, time_col):
         months = sorted(pd.to_datetime(changed[time_col]).dt.strftime("%Y-%m").unique())
         prefix = os.path.splitext(os.path.basename(db_path))[0]
         c_month = pd.to_datetime(combined[time_col]).dt.strftime("%Y-%m").to_numpy()
-        _ensure_store_release()
+        MP.refuser_perte(existing, combined, time_col)
+        release = _release()
         with tempfile.TemporaryDirectory() as tmp:
             for m in months:
                 sub = combined[c_month == m]
@@ -749,12 +738,11 @@ def mirror_to_store(existing, combined, db_path, time_col):
                 name = f"{prefix}_{m}.parquet"
                 path = os.path.join(tmp, name)
                 sub.to_parquet(path, index=False)
-                _gh(["release", "upload", C.STORE_TAG, path, "--clobber"])
-                back = os.path.join(tmp, "back_" + name)
-                _gh(["release", "download", C.STORE_TAG, "--pattern", name,
-                     "--output", back, "--clobber"])
-                if not _same_rows(pd.read_parquet(back), sub):
-                    raise RuntimeError(f"partition {name} divergente après upload")
+
+                def verifier(copie, attendu=sub):
+                    if not _same_rows(pd.read_parquet(copie), attendu):
+                        raise RuntimeError("partition divergente après envoi")
+                MP.remplacer(release, name, path, verifier)
                 print(f"   🪞 miroir store : {name} ({len(sub):,} lignes) vérifié")
     except Exception as exc:  # noqa: BLE001
         # Magasin source de vérité : un succès masquerait une collecte perdue.
@@ -786,24 +774,6 @@ def _store_source_active():
         not in ("", "0", "false")
 
 
-def _store_partition_names(prefix):
-    """Assets du flux `prefix`, triés par mois. Filtrage par préfixe
-    STRICTEMENT ÉGAL (parse du nom) et jamais un startswith : `database_paris`
-    attraperait sinon `database_paris_t2m` et mélangerait deux flux."""
-    sortie = _gh(["release", "view", C.STORE_TAG, "--json", "assets",
-                  "--jq", ".assets[].name"])
-    noms = []
-    for nom in sortie.split():
-        if not nom.endswith(".parquet"):
-            continue
-        prefixe, _, mois = nom[:-len(".parquet")].rpartition("_")
-        if prefixe != prefix or len(mois) != 7 or mois[4] != "-":
-            continue
-        if mois[:4].isdigit() and mois[5:].isdigit():
-            noms.append(nom)
-    return sorted(noms)
-
-
 def load_existing_from_store(db_path, schema):
     """Base existante reconstituée depuis les partitions mensuelles du magasin,
     réalignée sur `schema` (colonne ajoutée après coup → NaN, comme la lecture
@@ -815,17 +785,17 @@ def load_existing_from_store(db_path, schema):
     base nulle, puis réécrirait la partition du mois courant avec le seul run
     frais — l'historique du magasin y serait perdu."""
     prefix = os.path.splitext(os.path.basename(db_path))[0]
-    noms = _store_partition_names(prefix)
+    release = _release()
+    noms = MP.preparer(release, prefix)
     if not noms:
         raise RuntimeError(
             f"magasin sans partition pour {prefix} — amorçage attendu via "
             f"tools/seed_store.py, jamais par une collecte")
     frames = []
     with tempfile.TemporaryDirectory() as tmp:
-        for nom in noms:
+        for nom, partition in noms.items():
             dest = os.path.join(tmp, nom)
-            _gh(["release", "download", C.STORE_TAG, "--pattern", nom,
-                 "--output", dest, "--clobber"])
+            release.telecharger(partition, dest)
             frames.append(pd.read_parquet(dest))
     df = pd.concat(frames, ignore_index=True)
     for col in schema:

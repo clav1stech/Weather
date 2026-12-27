@@ -28,25 +28,18 @@ def _combined(run_dates, vals):
 
 
 def _install_fake_store(monkeypatch_dir):
-    """Remplace _gh/_ensure_store_release par un faux magasin adossé à un
-    dossier : upload = copie, download = copie inverse. Renvoie (restore)."""
-    orig_gh, orig_ensure = F._gh, F._ensure_store_release
+    """Remplace MP.remplacer par une copie vérifiée dans un dossier (la procédure
+    elle-même est couverte par test_magasin_partitions.py)."""
+    orig = F.MP.remplacer
 
-    def fake_gh(args):
-        if args[:2] == ["release", "upload"]:
-            src = args[3]
-            shutil.copy2(src, os.path.join(monkeypatch_dir, os.path.basename(src)))
-        elif args[:2] == ["release", "download"]:
-            name = args[args.index("--pattern") + 1]
-            out = args[args.index("--output") + 1]
-            shutil.copy2(os.path.join(monkeypatch_dir, name), out)
-        return ""
-
-    F._gh = fake_gh
-    F._ensure_store_release = lambda: None
+    def fake(release, nom, chemin, verifier, log=print):
+        dest = os.path.join(monkeypatch_dir, nom)
+        shutil.copy2(chemin, dest)
+        verifier(dest)
+    F.MP.remplacer = fake
 
     def restore():
-        F._gh, F._ensure_store_release = orig_gh, orig_ensure
+        F.MP.remplacer = orig
     return restore
 
 
@@ -100,17 +93,16 @@ def test_mirror_never_raises_on_failure():
     # Usage local, sans WEATHER_STORE_SOURCE : le parquet local fait foi, un
     # échec d'upload ne propage pas (cas bloquant : test_miroir_canicule.py).
     os.environ.pop("WEATHER_STORE_SOURCE", None)
-    orig_gh, orig_ensure = F._gh, F._ensure_store_release
-    F._ensure_store_release = lambda: None
+    orig = F.MP.remplacer
 
-    def boom(args):
+    def boom(*args):
         raise RuntimeError("gh indisponible")
-    F._gh = boom
+    F.MP.remplacer = boom
     try:
         F.mirror_to_store(_combined([], []), _combined(["2026-07-01"], [1]),
                           _DBP, "run_date")
     finally:
-        F._gh, F._ensure_store_release = orig_gh, orig_ensure  # aucune exception attendue
+        F.MP.remplacer = orig  # aucune exception attendue
 
 
 def test_mirror_detects_divergence():

@@ -3,6 +3,7 @@
 
 const TOUTES_LES_HEURES = 1;
 const HEURES_PAIRES = 2;
+const TOUTES_LES_6_H = 6;
 
 // Heures et minutes UTC, identiques aux crons de run_forecast.yml (secours).
 export const PLANNING = Object.freeze([
@@ -13,6 +14,7 @@ export const PLANNING = Object.freeze([
   { cible: "snow-obs", minutes: [30], pasHeures: TOUTES_LES_HEURES },
   { cible: "vintages", minutes: [50], pasHeures: TOUTES_LES_HEURES },
   { cible: "obs6m", minutes: [10, 25, 40, 55], pasHeures: TOUTES_LES_HEURES },
+  { cible: "sauvegarde", minutes: [5], pasHeures: TOUTES_LES_6_H },
 ]);
 
 /** Cibles à lancer pour un instant prévu (ms depuis l'époque, UTC). */

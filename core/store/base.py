@@ -40,9 +40,20 @@ class DataStore(Protocol):
         FileNotFoundError."""
         ...
 
-    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
-        """Publie le fichier local `src` sous le nom d'asset `name`, en
-        REMPLAÇANT un asset homonyme s'il existe (sémantique --clobber)."""
+    def upload(self, name: str, src: str, overwrite: bool = False) -> None:
+        """Publie le fichier local `src` sous le nom d'asset `name`. Lève si un
+        homonyme existe : remplacer une partition passe par `replace`."""
+        ...
+
+    def prepare(self, prefix: str) -> "list[Asset]":
+        """Partitions du flux EXACT `prefix`, à appeler par un pipeline avant de
+        lire l'existant : termine un remplacement interrompu et lève si le
+        magasin est injoignable ou si une partition a disparu."""
+        ...
+
+    def replace(self, name: str, src: str, verify) -> None:
+        """Remplace la partition `name` sans jamais laisser le magasin sans copie
+        complète. `verify(chemin)` lève si la version relue est incorrecte."""
         ...
 
     def delete(self, name: str) -> None:

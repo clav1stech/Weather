@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 
+from core.store import magasin_partitions as MP
 from core.store.base import Asset
 
 
@@ -28,6 +29,7 @@ class GitHubReleaseStore:
         self.repo = repo          # « owner/nom »
         self.tag = tag
         self.gh = gh_bin
+        self._parts = {}          # partitions vues par prepare(), lues par identifiant
 
     # --------------------------------------------------------------- primitive
     def _run(self, args: list, capture: bool = True) -> str:
@@ -83,6 +85,9 @@ class GitHubReleaseStore:
 
     def download(self, name: str, dest: str) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+        if name in self._parts:
+            MP.ReleaseGh(self.repo, self.tag).telecharger(self._parts[name], dest)
+            return
         try:
             self._run(["release", "download", self.tag,
                        "--pattern", name, "--output", dest, "--clobber"],
@@ -91,18 +96,27 @@ class GitHubReleaseStore:
             raise FileNotFoundError(
                 f"Asset introuvable sur le release {self.tag} : {name}") from e
 
-    def upload(self, name: str, src: str, overwrite: bool = True) -> None:
+    def upload(self, name: str, src: str, overwrite: bool = False) -> None:
         """`gh` nomme l'asset d'après le basename du fichier téléversé : on
         téléverse donc une copie temporaire nommée exactement `name`.
-        --clobber remplace un asset homonyme en place ; sans lui
-        (overwrite=False), `gh` échoue si l'asset existe."""
+        `gh` échoue si l'asset existe. L'option --clobber est refusée : elle
+        supprime l'original avant l'envoi, donc le perd si l'envoi échoue."""
+        if overwrite:
+            raise ValueError("remplacer une partition passe par replace()")
         self.ensure_release()
         with tempfile.TemporaryDirectory() as tmp:
             staged = os.path.join(tmp, name)
             shutil.copy2(src, staged)
-            clobber = ["--clobber"] if overwrite else []
-            self._run(["release", "upload", self.tag, staged, *clobber],
+            self._run(["release", "upload", self.tag, staged],
                       capture=False)
+
+    def prepare(self, prefix: str) -> "list[Asset]":
+        parts = MP.preparer(MP.ReleaseGh(self.repo, self.tag), prefix)
+        self._parts.update(parts)
+        return [Asset(p.nom, p.taille, p.maj) for p in parts.values()]
+
+    def replace(self, name: str, src: str, verify) -> None:
+        MP.remplacer(MP.ReleaseGh(self.repo, self.tag), name, src, verify)
 
     def delete(self, name: str) -> None:
         """Retire l'asset (rollback/nettoyage). Absent → no-op idempotent."""

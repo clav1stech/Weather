@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.2.1] - 2026-12-27
+Magasin de données : remplacement sûr des partitions et sauvegarde quotidienne.
+
+- Une partition est envoyée à côté, relue et vérifiée avant de remplacer la
+  précédente ; un remplacement interrompu est réparé à la collecte suivante.
+- La collecte s'arrête sans écrire si une partition a disparu, si elle a changé
+  depuis sa lecture ou si le nouveau lot perd des runs ou des heures.
+- Copie datée quotidienne dans le release `data-store-sauvegarde` (14 jours, puis la
+  dernière version de chaque mois) ; `--local` pour une copie sur le PC.
+- Dashboards : contenu des partitions contrôlé par empreinte, plus de repli sur les
+  données gelées de git pendant un remplacement.
+
 ## [3.2.0] - 2026-12-27
 Refonte de l'interface, bulletin neige et mémoire réduite des deux dashboards.
 

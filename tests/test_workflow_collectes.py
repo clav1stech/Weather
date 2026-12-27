@@ -45,6 +45,27 @@ def test_file_d_attente_sur_la_neige_seule():
         assert f"target == '{cible}'" in jobs["fetch-snow"]
 
 
+def test_aucun_ecrasement_direct_du_magasin():
+    """`gh release upload --clobber` supprime l'original avant l'envoi."""
+    fautifs = []
+    for base, dossiers, fichiers in os.walk(_ROOT):
+        dossiers[:] = [d for d in dossiers if d not in
+                       {".git", ".venv", "__pycache__", "tests", "Export", "node_modules"}]
+        for f in fichiers:
+            if f.endswith((".py", ".yml", ".sh")):
+                with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+                    texte = fh.read()
+                if re.search(r"release\W+upload[^\n]*(\n[^\n]*)?[\"' ]--clobber", texte):
+                    fautifs.append(f)
+    assert fautifs == []
+
+
+def test_sauvegarde_hors_des_groupes_de_collecte():
+    job = _jobs()["sauvegarde-magasin"]
+    assert "group: sauvegarde-magasin" in job
+    assert "target == 'all'" not in job
+
+
 def test_aucun_job_de_collecte_sans_delai_max():
     jobs = _jobs()
     for job in FLUX_PAR_JOB:

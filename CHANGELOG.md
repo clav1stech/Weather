@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.0] - 2026-12-27
+Refonte de l'interface, bulletin neige et mémoire réduite des deux dashboards.
+
+- Version définitive de la ligne, identique à la 3.2.0-rc.14.
+- Design system partagé et navigation en barre du haut.
+- Dashboard neige ouvert sur un bulletin par lieu, sur 7 ou 15 jours.
+- Pic mémoire sous 800 Mio pour chaque dashboard.
+
 ## [3.2.0-rc.14] - 2026-12-27
 Fusion de la 3.1.20 : collectes plus fiables et échecs d'écriture visibles.
 

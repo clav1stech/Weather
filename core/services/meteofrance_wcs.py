@@ -9,7 +9,8 @@ collecteurs neige :
   n'est jamais incluse dans un message d'erreur ;
 * le catalogue dynamique est la seule source de vérité pour le run publié ;
 * un ``GetCoverage`` WCS ne produit qu'un champ 2D : ``time`` est obligatoire ;
-* 429 et erreurs serveur sont retentés avec une attente bornée ;
+* 429 et erreurs serveur sont retentés avec une attente bornée ; un 429 du
+  backend « Synopsis » attend le début de la minute suivante ;
 * une réponse qui n'est pas un GRIB est refusée avant tout décodage ;
 * le GRIB est décodé directement depuis les octets, sans artefact sur disque.
 """
@@ -28,6 +29,7 @@ import requests
 
 
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+MAX_BACKEND_WAITS = 5
 _RUN_RE = re.compile(r"___(\d{4}-\d{2}-\d{2}T\d{2}\.\d{2}\.\d{2}Z)")
 
 
@@ -71,16 +73,31 @@ def load_api_key(env_name, dotenv_path=None):
     return key
 
 
+def _backend_throttled(response):
+    """429 interne à Météo-France (868500), distinct du quota de la clé."""
+    return response.status_code == 429 and b"868500" in (response.content or b"")
+
+
 def _get(session, url, *, key, params, timeout, attempts=3, sleep_fn=None,
          extra_headers=None):
     """GET avec retries bornés ; le header secret n'apparaît jamais en sortie."""
     sleep_fn = sleep_fn or time_module.sleep
     last_response = None
+    waits = 0
     headers = {"apikey": key, **(extra_headers or {})}
     for attempt in range(attempts):
         try:
             response = session.get(
                 url, params=params, headers=headers, timeout=timeout)
+            while _backend_throttled(response) and waits < MAX_BACKEND_WAITS:
+                waits += 1
+                # Ce backend compte par minute pleine : réessayer avant la suivante est vain.
+                delay = 61.0 - time_module.time() % 60
+                print(f"⏸ WCS : 429 du backend Météo-France, reprise dans {delay:.0f} s "
+                      f"({waits}/{MAX_BACKEND_WAITS})")
+                sleep_fn(delay)
+                response = session.get(
+                    url, params=params, headers=headers, timeout=timeout)
         except requests.exceptions.RequestException as exc:
             if attempt + 1 >= attempts:
                 raise RuntimeError(
@@ -89,7 +106,8 @@ def _get(session, url, *, key, params, timeout, attempts=3, sleep_fn=None,
             sleep_fn(2 ** attempt)
             continue
         last_response = response
-        if response.status_code not in RETRYABLE_STATUS:
+        if (response.status_code not in RETRYABLE_STATUS
+                or _backend_throttled(response)):
             break
         if attempt + 1 < attempts:
             retry_after = response.headers.get("Retry-After")
@@ -105,7 +123,8 @@ def _get(session, url, *, key, params, timeout, attempts=3, sleep_fn=None,
     except requests.exceptions.HTTPError as exc:
         raise RuntimeError(
             f"Erreur HTTP WCS {last_response.status_code} après "
-            f"{attempts} tentative(s).{_refusal_details(last_response, key)}") from exc
+            f"{attempts} tentative(s) et {waits} attente(s) du backend."
+            f"{_refusal_details(last_response, key)}") from exc
     return last_response
 
 
@@ -119,7 +138,7 @@ def _refusal_details(response, key):
     body = (getattr(response, "content", b"") or b"").decode("utf-8", "replace")
     body = " ".join(body.replace(key, "***").split())
     if body:
-        parts.append(f"réponse : {body[:300]}")
+        parts.append(f"réponse : {body[:600]}")
     return " [" + " · ".join(parts) + "]" if parts else ""
 
 

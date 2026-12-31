@@ -159,3 +159,15 @@ def test_local_coverage_retries_a_transient_backend_400(monkeypatch):
     assert len(calls) == 2
     assert all(call["attempts"] == 1 for call in calls)
     assert all(call["subsets"] == PE._spatial_subsets() for call in calls)
+
+
+def test_fetch_stops_once_the_time_budget_is_spent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(PE.WCS, "get_coverage",
+                        lambda *_args, **_kwargs: calls.append(1) or b"GRIB")
+    monkeypatch.setattr(PE.WCS, "decode_nearest_point", lambda *_args: None)
+
+    with pytest.raises(RuntimeError, match="temps de collecte épuisé"):
+        PE.fetch_candidate(object(), "secret", RUN, {"precip": "c"},
+                           sleep_fn=lambda _delay: None, deadline=0.0)
+    assert len(calls) == 1

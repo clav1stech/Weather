@@ -71,3 +71,15 @@ def test_discover_cycle_requires_total_and_snow_on_same_latest_run(monkeypatch):
 
     assert run == RUN
     assert selected == {"precip": ids[0], "neige_eau": ids[1]}
+
+
+def test_fetch_stops_once_the_time_budget_is_spent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(PE.WCS, "get_coverage",
+                        lambda *_args, **_kwargs: calls.append(1) or b"GRIB")
+    monkeypatch.setattr(PE.WCS, "decode_nearest_point", lambda *_args: None)
+
+    with pytest.raises(RuntimeError, match="temps de collecte épuisé"):
+        PE.fetch_candidate(object(), "secret", RUN, {"precip": "c"},
+                           sleep_fn=lambda _delay: None, deadline=0.0)
+    assert len(calls) == 1

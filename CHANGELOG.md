@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.2.2] - 2026-12-31
+PE-AROME et PE-ARPEGE : attente de la minute suivante après un refus du serveur Météo-France.
+
+- Un 429 portant le code 868500 attend le début de la minute suivante, au plus
+  5 fois par requête ; chaque attente est journalisée.
+- PE-AROME : une requête toutes les 0,2 s au lieu de 1,3 s (quota : 900/min).
+- Collecte abandonnée sans rien écrire au-delà de 12 minutes.
+- Motif du refus journalisé sur 600 caractères, heure de réouverture comprise.
+- Le refus 400 de PE-ARPEGE sur `lat`/`long` n'est pas traité.
+
 ## [3.2.1] - 2026-12-27
 Magasin de données : remplacement sûr des partitions et sauvegarde quotidienne.
 

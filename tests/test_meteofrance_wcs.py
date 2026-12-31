@@ -108,6 +108,38 @@ def test_refusal_reports_server_reason_without_leaking_key():
     assert "secret" not in message
 
 
+_BACKEND_429 = (
+    b"<mw:fault><mw:code>868500</mw:code><mw:message>Synopsis backend error"
+    b"</mw:message><mw:description>" + b"x" * 300
+    + b"You can access API after 17:34:00</mw:description></mw:fault>")
+
+
+def test_backend_429_waits_for_next_minute_without_using_attempts(monkeypatch):
+    monkeypatch.setattr(WCS.time_module, "time", lambda: 600.0 + 45.0)
+    sleeps = []
+    session = _Session(_Response(429, _BACKEND_429), _Response(200, b"<ok/>"))
+
+    payload = WCS.get_capabilities(
+        session, "https://example.test", key="secret", attempts=1,
+        sleep_fn=sleeps.append)
+
+    assert payload == b"<ok/>"
+    assert sleeps == [16.0]
+
+
+def test_backend_429_gives_up_after_bounded_waits():
+    sleeps = []
+    session = _Session(*[_Response(429, _BACKEND_429)] * 20)
+
+    with pytest.raises(RuntimeError, match="access API after 17:34:00"):
+        WCS.get_capabilities(
+            session, "https://example.test", key="secret", attempts=3,
+            sleep_fn=sleeps.append)
+
+    assert len(sleeps) == WCS.MAX_BACKEND_WAITS
+    assert len(session.calls) == WCS.MAX_BACKEND_WAITS + 1
+
+
 def test_get_coverage_requires_time_and_rejects_xml_error():
     with pytest.raises(ValueError, match="time"):
         WCS.get_coverage(

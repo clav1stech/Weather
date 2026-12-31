@@ -217,7 +217,9 @@ AROME_IFS_PRODUCTS = {
 PE_AROME_MEMBER_COUNT = 25                 # contrôle 000 + 24 perturbations
 PE_AROME_HORIZON_H = 51
 PE_AROME_DAILY_STEPS_S = (86_400, 172_800) # fins des fenêtres 0–24 h / 24–48 h
-PE_AROME_REQUEST_INTERVAL_S = 1.3          # < 50 req/min, à affiner si quota évolue
+PE_AROME_REQUEST_INTERVAL_S = 0.2          # < 300 req/min, quota API PE-AROME : 900
+# Sous les 15 min accordées par la CI à chaque flux : jamais coupé en pleine écriture.
+PE_FETCH_BUDGET_S = 12 * 60
 PE_AROME_WCS_URL_TPL = (
     "https://public-api.meteofrance.fr/public/pearome/wcs/"
     "MF-NWP-HIGHRES-PEARO{member:03d}-0025-FRANCE-WCS/{operation}"

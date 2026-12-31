@@ -221,7 +221,8 @@ def is_complete_in_store(existing, run_date):
     return True
 
 
-def fetch_candidate(session, key, run_date, coverages, sleep_fn=time.sleep):
+def fetch_candidate(session, key, run_date, coverages, sleep_fn=time.sleep,
+                    deadline=float("inf")):
     """Télécharge les seuls champs pluie/neige, sur l'emprise de Megève."""
     points = {}
     requests_left = (SC.PE_ARPEGE_MEMBER_COUNT
@@ -242,6 +243,10 @@ def fetch_candidate(session, key, run_date, coverages, sleep_fn=time.sleep):
                 points[(member, step_s, column)] = WCS.decode_nearest_point(
                     payload, SITE["lat"], SITE["lon"])
                 requests_left -= 1
+                if time.monotonic() > deadline:
+                    raise RuntimeError(
+                        f"PE-ARPEGE : temps de collecte épuisé, "
+                        f"{requests_left} champ(s) manquant(s).")
                 if requests_left:
                     sleep_fn(SC.PE_ARPEGE_REQUEST_INTERVAL_S)
     return candidate_from_points(run_date, points)
@@ -250,6 +255,7 @@ def fetch_candidate(session, key, run_date, coverages, sleep_fn=time.sleep):
 def main():
     key = WCS.load_api_key(
         SC.PE_ARPEGE_API_KEY_ENV, os.path.join(_ROOT, ".env"))
+    deadline = time.monotonic() + SC.PE_FETCH_BUDGET_S
     session = requests.Session()
     run_date, coverages = discover_cycle(session, key)
     existing = load_existing(
@@ -263,7 +269,8 @@ def main():
 
     print(f"⏳ PE-ARPEGE {run_date:%d %b %HZ} — "
           f"{SC.PE_ARPEGE_MEMBER_COUNT} membres, cumuls H+24/48/72/96…")
-    candidate = fetch_candidate(session, key, run_date, coverages)
+    candidate = fetch_candidate(
+        session, key, run_date, coverages, deadline=deadline)
     combined = ER.persist(
         candidate, SC.DB_MF_REGIONAL_PATH, schema=SC.MF_REGIONAL_SCHEMA,
         var_cols=SC.MF_REGIONAL_VAR_COLS,

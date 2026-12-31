@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Export JSON du « Bulletin neige » pour le site statique (pilote).
+"""Export JSON de la page « Prévision » du site statique neige : bulletin (ici)
+et vue d'ensemble (`apercu.py`).
 
 Aucune règle métier ici : contrat, repondération, révisions, scénario et coupe
-par altitude viennent des fonctions de la page Streamlit. Le navigateur ne fait
+par altitude viennent des fonctions des pages Streamlit. Le navigateur ne fait
 qu'afficher ce fichier et comparer l'horloge aux échéances `perime_le`.
 
 Lecture seule des données. Usage (racine du dépôt), magasin externe :
@@ -30,14 +31,16 @@ from apps.snow.app.domains.neige.page import profil_maille_fine  # noqa: E402
 from apps.snow.app.domains.neige.revisions import (METHODE_REVISIONS,  # noqa: E402
                                                    revisions)
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
+from apps.snow.site.apercu import construire_apercu  # noqa: E402
+from apps.snow.site.commun import cycle, iso, nul, pct  # noqa: E402
 from core.ui.dates import date_fr  # noqa: E402
 
-# À incrémenter à tout changement incompatible, avec SCHEMA dans app.js.
-SCHEMA = 1
+# À incrémenter à tout changement incompatible, avec SCHEMA dans prevision.js.
+SCHEMA = 2
 N_JOURS = 15
 # Cible d'un export toutes les 2 h : deux passages manqués sont tolérés.
 ALERTE_EXPORT_H = 6
-SORTIE = os.path.join(_ICI, "public", "donnees", "bulletin.json")
+SORTIE = os.path.join(_ICI, "public", "donnees", "prevision.json")
 
 _BLOCS = (("ensemble", "Ensembles mondiaux", "run", SC.PEREMPTION_ENS_H),
           ("maille_fine", "Maille fine", "collecte", SC.PEREMPTION_HD_H),
@@ -48,29 +51,15 @@ class ExportRefuse(RuntimeError):
     """Données insuffisantes : l'export en place est conservé."""
 
 
-def _nul(x):
-    """NaN/NaT/None → None ; le reste inchangé."""
-    return None if x is None or pd.isna(x) else x
-
-
-def _pct(p):
-    # Arrondi fait ici : celui de JavaScript diffère sur les demis (12,5).
-    return None if _nul(p) is None else int(f"{p * 100:.0f}")
-
-
-def _iso(ts):
-    return None if _nul(ts) is None else _paris(ts).isoformat()
-
-
 def _ligne(r, proba):
     """Une ligne du contrat avec sa proba affichée et ses états en clair."""
     return {
         "evenement": r["evenement"], "court": B._COURT[r["evenement"]],
-        "seuil": None if _nul(r["seuil"]) is None else B._seuil(r),
-        "proba": _nul(proba), "pct": _pct(proba),
-        "disponibilite": r["disponibilite"], "motif": _nul(r["motif"]),
-        "fraicheur": _nul(r["fraicheur"]), "origine": _nul(r["origine"]),
-        "support": r["support"], "debut": _iso(r["debut"]), "fin": _iso(r["fin"]),
+        "seuil": None if nul(r["seuil"]) is None else B._seuil(r),
+        "proba": nul(proba), "pct": pct(proba),
+        "disponibilite": r["disponibilite"], "motif": nul(r["motif"]),
+        "fraicheur": nul(r["fraicheur"]), "origine": nul(r["origine"]),
+        "support": r["support"], "debut": iso(r["debut"]), "fin": iso(r["fin"]),
         "fenetre": B._fenetre(r), "heures_attendues": int(r["heures_attendues"]),
         "heures_couvertes": int(r["heures_couvertes"]),
         "membres_oui": int(r["membres_oui"]),
@@ -87,12 +76,12 @@ def _revisions(series):
         return {"motif": f"Historique insuffisant : {cause} dans la fenêtre "
                          "des membres conservés.", "delta": None, "series": {}}
     ref = next(iter(series.values()))
-    delta = _nul(ref["delta_pp"].iloc[-1]) if len(ref) else None
+    delta = nul(ref["delta_pp"].iloc[-1]) if len(ref) else None
     return {"motif": None, "delta": None if delta is None else round(delta),
             "series": {e: [
-                {"e": _iso(p.edition), "proba": _nul(p.proba), "pct": _pct(p.proba),
-                 "delta": None if _nul(p.delta_pp) is None else round(p.delta_pp),
-                 "disponibilite": p.disponibilite, "motif": _nul(p.motif),
+                {"e": iso(p.edition), "proba": nul(p.proba), "pct": pct(p.proba),
+                 "delta": None if nul(p.delta_pp) is None else round(p.delta_pp),
+                 "disponibilite": p.disponibilite, "motif": nul(p.motif),
                  "modeles_changes": p.composition_changee is True,
                  "detail": p.detail or None}
                 for p in s.itertuples(index=False)] for e, s in series.items()}}
@@ -116,7 +105,7 @@ def _site(site, c, sig, j0):
     for jour in jours_ens:
         series = revisions(sig, site, tuple(e for e, *_ in evenements), jour)
         for s in series.values():
-            editions.update({_iso(t): x for t, x in zip(s["edition"], s["sources"])})
+            editions.update({iso(t): x for t, x in zip(s["edition"], s["sources"])})
         valeurs = {}
         for e, *_ in evenements:
             r = par[(e, jour)]._asdict()
@@ -158,7 +147,8 @@ def _coupe(heure):
                 {"altitude": alt, "cellules": [
                     {"phase": None if x.get("vide") else x["texte"], "aide": x["aide"]}
                     for x in cellules]} for alt, cellules in lignes]}
-    sources = [{"modele": m, "date": _iso(df["run_date"].max())}
+    sources = [{"modele": m, "date": iso(df["run_date"].max()),
+                "cycle": cycle(df["run_date"].max())}
                for m, df in ((SC.AROME_PI_MODEL, pi), (SC.AROME_IFS_MODEL, ifs))
                if df is not None and not df.empty]
     return {"motif": (profil.reason or "Maille fine indisponible.") if not jours
@@ -176,11 +166,13 @@ def _blocs(c):
         dates = [_paris(t) for _, t, _ in src]
         out.append({
             "code": code, "nom": nom, "nature": nature, "seuil_h": seuil_h,
-            "origine": _nul(lignes["origine"].iloc[0]) if len(lignes) else None,
+            "origine": nul(lignes["origine"].iloc[0]) if len(lignes) else None,
             "plus_ancienne": min(dates).isoformat() if dates else None,
             "perime_le": (min(dates) + pd.Timedelta(hours=seuil_h)).isoformat()
             if dates else None,
-            "sources": [{"modele": m, "date": _iso(t), "origine": o} for m, t, o in src]})
+            "sources": [{"modele": m, "date": iso(t), "origine": o,
+                         "cycle": cycle(t) if nature == "run" else None}
+                        for m, t, o in src]})
     return out
 
 
@@ -207,6 +199,7 @@ def construire(maintenant=None):
         .tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
         "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris",
         "blocs": _blocs(c), "coupe": _coupe(heure),
+        "apercu": construire_apercu(sig, maintenant),
         "sites": [_site(s, c, sig, j0) for s in SC.SITE_CODES]}
 
 

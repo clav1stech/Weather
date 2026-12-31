@@ -1,36 +1,13 @@
-// Affichage seul : probabilités, paliers, catégories et états viennent du JSON
-// (apps/snow/site/export_json.py). Seule l'horloge est évaluée ici.
-"use strict";
-const SCHEMA = 1;
+// Page Prévision. Affichage seul : probabilités, paliers, catégories et états
+// viennent du JSON (apps/snow/site/export_json.py). Seule l'horloge est évaluée ici.
+import {$, h, s, pct, signe, majuscule, instant, jourMois, depasse, age, naviguer, charger} from "./commun.js";
+import {cadre} from "./graphes.js";
+import {actualiser, rendreApercu} from "./apercu.js";
+
+const SCHEMA = 2;
 const TIRETS = {neige: "", neigeux: "", pluvieux: "2 4", mixte: "10 4", sec: "6 4", precip: "1 3"};
-const $ = id => document.getElementById(id);
-const NS = "http://www.w3.org/2000/svg";
 const etat = {site: null, date: null, horizon: 7, edition: null, masques: new Set()};
 let bulletin = null;
-
-function noeud(el, attrs, enfants) {
-  for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
-  el.append(...enfants.flat(Infinity).filter(x => x !== null && x !== undefined));
-  return el;
-}
-const h = (nom, attrs, ...enfants) => noeud(document.createElement(nom), attrs, enfants);
-const s = (nom, attrs, ...enfants) => noeud(document.createElementNS(NS, nom), attrs, enfants);
-
-const pct = n => n === null || n === undefined ? "—" : `${n}\u00a0%`;
-const signe = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
-const majuscule = t => t.charAt(0).toUpperCase() + t.slice(1);
-const format = opts => { const f = new Intl.DateTimeFormat("fr-FR", {timeZone: "Europe/Paris", ...opts}); return iso => f.format(new Date(iso)); };
-const instant = format({day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
-const jourMois = format({day: "2-digit", month: "2-digit"});
-const depasse = iso => iso !== null && Date.now() > Date.parse(iso);
-
-function age(iso) {
-  const min = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
-  if (min < 1) return "à l’instant";
-  if (min < 60) return `il y a ${min} min`;
-  if (min < 48 * 60) return `il y a ${Math.floor(min / 60)} h`;
-  return `il y a ${Math.floor(min / 1440)} jours`;
-}
 
 const site = () => bulletin.sites.find(x => x.code === etat.site);
 const jours = () => site().jours.slice(0, etat.horizon);
@@ -69,7 +46,7 @@ function rendreUne() {
   $("une-titre").textContent = majuscule(j.scenario);
   const reserves = site().evenements.map(e => etats(j.valeurs[e.code], "ensemble").texte);
   const commune = reserves.every(t => t === reserves[0]) ? reserves[0] : "";
-  $("une-etat").textContent = `Runs : ${ens.sources.map(x => `${x.modele} ${instant(x.date)}`).join(", ")}. `
+  $("une-etat").textContent = `Runs : ${ens.sources.map(x => `${x.modele} ${x.cycle}`).join(", ")}. `
     + (ens.origine === "git_gele" ? "⎇ Copie git gelée." : "Magasin de données.")
     + (commune ? ` ${majuscule(commune)}.` : "");
   $("chiffres").replaceChildren(...site().evenements.map((e, i) => {
@@ -147,13 +124,13 @@ function rendreRevisions() {
 
 function tracer() {
   if (!bulletin || jour().revisions.motif) return;
-  const boite = $("graphe").getBoundingClientRect(), W = boite.width, H = boite.height;
-  if (!W) return;
-  const liste = editions(), G = 40, D = 12, haut = 8, bas = H - 22;
-  const x = i => liste.length < 2 ? G : G + i * (W - G - D) / (liste.length - 1), y = v => bas - v * (bas - haut);
-  const svg = s("svg", {role: "img", "aria-label": "Probabilités au fil des éditions, détaillées sous le curseur"});
-  for (const v of [0, .25, .5, .75, 1])
-    svg.append(s("line", {class: "grille", x1: G, x2: W - D, y1: y(v), y2: y(v)}), s("text", {x: G - 7, y: y(v) + 4, "text-anchor": "end"}, pct(v * 100)));
+  const g = cadre($("graphe"), {haut: 8, bas: 22, pas: .25, texte: v => pct(v * 100)});
+  if (!g) return;
+  const {svg, W, H, y, haut, sol: bas, gauche: G, droite: D} = g, liste = editions();
+  const x = i => liste.length < 2 ? G : G + i * (W - G - D) / (liste.length - 1);
+  svg.removeAttribute("aria-hidden");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Probabilités au fil des éditions, détaillées sous le curseur");
   let dernier = -Infinity;
   liste.forEach((e, i) => {
     if ((i && jourMois(e) === jourMois(liste[i - 1])) || x(i) - dernier < 44 || x(i) > W - 28) return;
@@ -214,12 +191,12 @@ function rendreCoupe() {
 }
 function rendreSources() {
   const lignes = bulletin.blocs.flatMap(b => b.sources.length
-    ? b.sources.map(x => [b.nom, x.modele, b.nature, x.date, `${x.origine === "git_gele" ? "⎇ git gelé" : "magasin"}${depasse(b.perime_le) ? ", ⌛ périmée" : ""}`])
-    : [[b.nom, "—", "—", null, "aucune donnée"]]);
-  lignes.push(...bulletin.coupe.sources.map(x => ["Coupe par altitude", x.modele, "run", x.date, "—"]));
+    ? b.sources.map(x => [b.nom, x.modele, b.nature, x.date, x.cycle, `${x.origine === "git_gele" ? "⎇ git gelé" : "magasin"}${depasse(b.perime_le) ? ", ⌛ périmée" : ""}`])
+    : [[b.nom, "—", "—", null, null, "aucune donnée"]]);
+  lignes.push(...bulletin.coupe.sources.map(x => ["Coupe par altitude", x.modele, "run", x.date, x.cycle, "—"]));
   $("sources-table").replaceChildren(h("table", {},
-    h("thead", {}, h("tr", {}, ["Famille", "Modèle", "Date de", "Heure de Paris", "Âge", "État"].map(t => h("th", {scope: "col"}, t)))),
-    h("tbody", {}, lignes.map(([f, m, n, d, e]) => h("tr", {}, h("th", {scope: "row"}, f), [m, n, d ? instant(d) : "—", d ? age(d) : "—", e].map(t => h("td", {}, t)))))));
+    h("thead", {}, h("tr", {}, ["Famille", "Modèle", "Date de", "Cycle UTC", "Heure de Paris", "Âge", "État"].map(t => h("th", {scope: "col"}, t)))),
+    h("tbody", {}, lignes.map(([f, m, n, d, c, e]) => h("tr", {}, h("th", {scope: "row"}, f), [m, n, c ?? "—", d ? instant(d) : "—", d ? age(d) : "—", e].map(t => h("td", {}, t)))))));
 }
 
 /* ---------- Pilotage ---------- */
@@ -246,30 +223,16 @@ document.addEventListener("click", ev => {
 });
 $("edition").addEventListener("input", ev => choisirEdition(Number(ev.target.value)));
 new ResizeObserver(tracer).observe($("graphe"));
-setInterval(() => { if (bulletin) { rendreAges(); rendreSources(); } }, 60000);
+setInterval(() => { if (bulletin) { rendreAges(); rendreSources(); actualiser(bloc("maille_fine").perime_le); } }, 60000);
 
-function erreur(texte) {
-  const b = h("button", {type: "button"}, "Réessayer");
-  b.addEventListener("click", charger);
-  $("message").replaceChildren(h("p", {}, texte), b);
-}
-async function charger() {
-  $("message").textContent = "Chargement du bulletin…";
-  let d;
-  try {
-    const rep = await fetch("donnees/bulletin.json", {cache: "no-cache"});
-    if (!rep.ok) throw new Error(`HTTP ${rep.status}`);
-    d = await rep.json();
-  } catch {
-    return erreur("Le bulletin n’a pas pu être chargé. Vérifiez la connexion, puis réessayez.");
-  }
-  if (d.schema !== SCHEMA) return erreur("Le format du bulletin a changé. Rechargez la page pour obtenir la dernière version.");
-  if (!d.sites?.some(x => x.jours.length)) return erreur("Aucune donnée de prévision n’est disponible pour le moment.");
+function afficher(d) {
   bulletin = d;
   etat.site = d.sites[0].code;
   for (const x of d.sites) for (const e of x.evenements) if (!e.trace) etat.masques.add(e.code);
-  $("message").hidden = true;
-  for (const id of ["contenu", "ages", "sites"]) $(id).hidden = false;
+  for (const id of ["contenu", "ages"]) $(id).hidden = false;
   rendre();
+  rendreApercu(d.apercu, bloc("maille_fine").perime_le);
 }
-charger();
+naviguer("prevision");
+charger("donnees/prevision.json", SCHEMA,
+  d => d.sites?.some(x => x.jours.length) ? null : "Aucune donnée de prévision n’est disponible pour le moment.", afficher);

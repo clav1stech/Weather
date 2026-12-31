@@ -22,7 +22,10 @@ from apps.snow.app.domains.neige import contrat as K  # noqa: E402
 from apps.snow.app.domains.neige import logic  # noqa: E402
 from apps.snow.app.domains.neige import revisions as R  # noqa: E402
 from apps.snow.app.domains.neige.page import profil_maille_fine  # noqa: E402
+from apps.snow.app.data.runsets import latest_complete_run_sub  # noqa: E402
+from apps.snow.app.domains.neige import weather_type as W  # noqa: E402
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
+from apps.snow.site import apercu as A  # noqa: E402
 from apps.snow.site import export_json as X  # noqa: E402
 
 _CACHE = {}
@@ -34,7 +37,7 @@ def _export():
         dernier = pd.read_parquet(db.SC.DB_ENS_PATH, columns=["run_date"])["run_date"].max()
         t = (dernier + pd.Timedelta(hours=8)).tz_localize("UTC")
         with tempfile.TemporaryDirectory() as d:
-            chemin = os.path.join(d, "donnees", "bulletin.json")
+            chemin = os.path.join(d, "donnees", "prevision.json")
             X.ecrire(X.construire(t), chemin)
             with open(chemin, encoding="utf-8") as f:
                 _CACHE["x"] = json.load(f), t.tz_convert(LOCAL_TZ)
@@ -122,6 +125,53 @@ def test_coupe_egale_au_bulletin():
             [[c["texte"] for c in cel] for _, cel in lignes]
 
 
+def test_apercu_egal_aux_fonctions_de_la_vue_d_ensemble():
+    x, heure = _export()
+    a, t = x["apercu"], heure.tz_localize(None)
+    sub, _ = latest_complete_run_sub(db.db_signature())
+    up = logic.upcoming(sub, t)
+    village, sommet = up[up["site"] == "village"], up[up["site"] == "sommet"]
+    jours = {j["date"]: j for j in a["tendance"]["jours"]}
+    types = W.ensemble_daily_weather_types(
+        village, t, db.latest_mf_local_members(db.mf_local_signature()),
+        db.latest_mf_regional_members(db.mf_regional_signature()))
+    for r in types.daily.itertuples():
+        j = jours[f"{r.date:%Y-%m-%d}"]
+        assert (j["avec_regional"] is None) == (r.regional_model is None or pd.isna(r.regional_model))
+        # Sans ensemble régional, les deux lectures sont la même.
+        lu = j["avec_regional"] or j["type"]
+        assert lu["parts"] == {c: round(getattr(r, c), 1) for c in W.CATEGORIES}
+        assert lu["classes"] == r.n_classes
+    cumuls = logic.daily_snowfall(sommet)
+    affiches = set(logic.signal_neige_affichable(cumuls)["date"])
+    for r in cumuls.itertuples():
+        n = jours[f"{r.date:%Y-%m-%d}"]["neige"]
+        assert (n["attendu"], n["p90"]) == (round(r.attendu, 2), round(r.P90, 2))
+        assert n["affiche"] == (r.date in affiches)
+    lpn = logic.lpn_series(village)
+    assert a["tendance"]["lpn"]["mediane"] == [max(0, int(f"{v:.0f}")) for v in lpn["lpn"]]
+    assert a["tendance"]["contexte"] == logic.contexte_synoptique(village, t)
+    profil, _, _ = profil_maille_fine(db.load_hd(db.hd_signature()), db.mf_local_signature(), t)
+    assert (a["h48"]["motif"] is None) == profil.available
+    if profil.available:
+        lus = [c["phase"] for h in a["h48"]["heures"] for c in h["cases"] if c]
+        assert lus == list(profil.daily.sort_values(["valid_time", "altitude_m"])["phase"])
+
+
+def test_apercu_absences_et_signal_faible():
+    assert A._tuile_lpn(None, None)["valeur"] == "—"
+    assert A._tuile_lpn(pd.DataFrame({"valid_time": [pd.Timestamp("2027-01-01")], "lpn": [-300.0]}),
+                        pd.Timestamp("2027-01-01"))["valeur"] == "0 m"
+    assert A._tuile_temps(W.WeatherTypeResult(pd.DataFrame(), False), None)["valeur"] == "—"
+    assert "absente" in A._message_neige(None, None, None)
+    traces = pd.DataFrame({"date": [pd.Timestamp("2027-01-01")], "prob": [0.01],
+                           "attendu": [0.02], "P90": [0.0], "n_membres": [100]})
+    vide = pd.DataFrame(columns=["valid_time", "model", "member", "t2m"])
+    assert "1,0 %" in A._message_neige(traces, vide, pd.Timestamp("2027-01-01"))
+    assert A._tuile_neige(traces)["niveau"] == 0
+    assert A.degres(-0.04) == "0,0" and A.degres(-2.24) == "−2,2" and A.degres(1.0) == "+1,0"
+
+
 def test_etats_et_peremption():
     x, _ = _export()
     ens = x["blocs"][0]
@@ -167,8 +217,20 @@ def test_refus_sans_donnee_ou_magasin_illisible():
 
 
 def test_schema_identique_dans_la_page():
-    with open(os.path.join(_ROOT, "apps/snow/site/public/app.js"), encoding="utf-8") as f:
+    with open(os.path.join(_ROOT, "apps/snow/site/public/prevision.js"), encoding="utf-8") as f:
         assert int(re.search(r"const SCHEMA = (\d+);", f.read())[1]) == X.SCHEMA
+
+
+def test_page_et_scripts_coherents():
+    """Tout identifiant visé par un script existe, et toute page annoncée aussi."""
+    public = os.path.join(_ROOT, "apps/snow/site/public")
+    lus = {n: open(os.path.join(public, n), encoding="utf-8").read()
+           for n in ("index.html", "commun.js", "apercu.js", "prevision.js")}
+    ids = set(re.findall(r'id="([\w-]+)"', lus["index.html"]))
+    vises = set(re.findall(r'\$\("([\w-]+)"\)', lus["apercu.js"] + lus["prevision.js"] + lus["commun.js"]))
+    assert vises and not vises - ids, vises - ids
+    for href in re.findall(r'href: "([^"]+)", prete: true', lus["commun.js"]):
+        assert os.path.exists(os.path.join(public, "index.html" if href == "./" else href)), href
 
 
 if __name__ == "__main__":

@@ -31,21 +31,31 @@ Déjà faits dans le pilote :
 - [x] Sources, états et âges
 
 Depuis la Vue d'ensemble (`domains/neige/page.py`) :
-- [ ] Prochaine neige au sommet : date, palier, cm attendus, part des scénarios
-- [ ] Limite pluie-neige sur 48 h, avec la conséquence village/sommet
-- [ ] Changement de temps : régime et date de bascule de pression
-- [ ] Dernier run à horizon plein par modèle, et modèles à horizon réduit
-- [ ] 48 h heure par heure aux quatre altitudes (pluie et neige)
-- [ ] Cumul au sommet et iso 0° minimale sur 48 h, avec leur source
-- [ ] Bilan quotidien par altitude (cm et mm)
-- [ ] Provenance de la coupe : AROME-PI, puis AROME-IFS, puis AROME HD/ICON-D2, et replis
-- [ ] Frise du type de temps à 15 jours
-- [ ] Répartition des membres par jour, repère HD, membres non classés
-- [ ] Explications : seuils, pondérations, couverture PE-AROME et PE-ARPEGE
-- [ ] Cumuls de neige par jour au Mont d'Arbois, et liste des jours à neige
-- [ ] Messages « aucun signal » (température médiane, sorties isolées)
-- [ ] Limite pluie-neige à 15 jours
-- [ ] Contexte synoptique et masse d'air
+- [x] Prochaine neige au sommet : date, palier, cm attendus, part des scénarios
+- [x] Limite pluie-neige sur 48 h, avec la conséquence village/sommet
+- [x] Changement de temps : régime et date de bascule de pression
+- [x] Dernier run à horizon plein par modèle, et modèles à horizon réduit
+- [x] 48 h heure par heure aux quatre altitudes (pluie et neige)
+- [x] Cumul au sommet et iso 0° minimale sur 48 h, avec leur source
+- [x] Bilan quotidien par altitude (cm et mm)
+- [x] Provenance de la coupe : AROME-PI, puis AROME-IFS, puis AROME HD/ICON-D2, et replis
+- [x] Frise du type de temps à 15 jours
+- [x] Répartition des membres par jour, repère HD, membres non classés
+- [x] Explications : seuils, pondérations, couverture PE-AROME et PE-ARPEGE
+- [x] Cumuls de neige par jour au Mont d'Arbois, et liste des jours à neige
+- [x] Messages « aucun signal » (température médiane, sorties isolées)
+- [x] Limite pluie-neige à 15 jours
+- [x] Contexte synoptique et masse d'air
+
+Comparé le 2026-12-31 à la page Streamlit rendue sur les mêmes données. Trois écarts de
+présentation, voulus :
+- **Type de temps** : le graphique garde les ensembles mondiaux seuls, comme le calendrier de la
+  même page. Streamlit y mêle PE-AROME en rangeant son cumul de 24 h au jour où il se termine :
+  un cumul finissant à 04 h y décrit surtout la veille. Ses valeurs figurent sous le graphique et
+  dans le tableau, avec leur fenêtre.
+- **Limite pluie-neige** : bornée à 0 m. Retirer la marge à une iso 0° au sol donne une altitude
+  négative.
+- **Cumuls** : la probabilité est une ligne de chiffres sous les barres, pas un second axe.
 
 ### Observations
 - [ ] Carte par station (3 de référence, 2 d'appoint) : température, neige au sol, vent ou

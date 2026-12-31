@@ -120,9 +120,9 @@ restent intactes.
   activer (cf. `CLAUDE.md`)). Versioning séparé :
   `SNOW_APP_VERSION` dans `snow_app.py`, changelog `apps/snow/docs/CHANGELOG.md`,
   tags `snow-vX.Y`.
-- `apps/snow/site/` — pilote du bulletin neige en site statique : `export_json.py`
+- `apps/snow/site/` — pilote du site statique neige (page Prévision) : `export_json.py` et `apercu.py`
   (réutilise contrat, révisions, repondération et coupe du dashboard →
-  `public/donnees/bulletin.json`, non versionné) et `public/` (HTML/CSS/JS natifs).
+  `public/donnees/prevision.json`, non versionné) et `public/` (HTML/CSS/JS natifs, `commun.js` et `graphes.js` partagés entre pages).
   Lancement, publication et retour arrière : `docs/PILOTE_SITE_STATIQUE.md`.
 - `tools/` — utilitaires hors exploitation : harnais de non-régression
   (`check_non_regression.py`, `ui_snapshot.py` — wrappers fins de

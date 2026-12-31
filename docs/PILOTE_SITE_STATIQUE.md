@@ -1,12 +1,15 @@
-# Pilote : bulletin neige en site statique
+# Pilote : site statique neige
 
-La page « Bulletin neige » existe aussi en version web statique, à côté du dashboard
+La page « Prévision » (Bulletin neige et Vue d'ensemble réunis) existe en version web statique, à côté du dashboard
 Streamlit, qui reste la référence. Python calcule et exporte un JSON, le navigateur
 l'affiche. Il n'y a ni serveur ni base de données.
 
 | Fichier | Rôle |
 |---|---|
-| `apps/snow/site/export_json.py` | Calcule le bulletin avec les fonctions du dashboard et écrit `public/donnees/bulletin.json` (non versionné) |
+| `apps/snow/site/export_json.py` | Calcule le bulletin avec les fonctions du dashboard et écrit `public/donnees/prevision.json` (non versionné) |
+| `apps/snow/site/apercu.py` | Partie Vue d'ensemble du même fichier : tuiles, 48 heures, tendance |
+| `public/commun.js`, `public/graphes.js` | Partagés par toutes les pages : navigation, chargement, formats ; cadre SVG et lecture des valeurs |
+| `public/prevision.js`, `public/apercu.js` | La page Prévision |
 | `apps/snow/site/public/` | La page : HTML, CSS et JavaScript natifs, sans étape de build |
 | `apps/snow/site/public/_headers` | En-têtes Cloudflare : `noindex`, politique de sécurité, cache |
 | `apps/snow/site/wrangler.toml` | Configuration Cloudflare, fichiers statiques seulement |
@@ -65,8 +68,15 @@ les 2 h, après la collecte neige (minute 35 des heures paires, UTC).
 - **Retirer le site** : `npx wrangler delete` dans `apps/snow/site`.
 - **Abandonner le pilote** : supprimer les fichiers du tableau. Rien d'autre n'en dépend.
 
+## Ajouter une page
+
+1. Créer `public/<page>.html` et son script, sur le modèle de `index.html` : un `<nav id="nav">`,
+   un `<div id="message">`, puis `naviguer("<code>")` et `charger("donnees/<page>.json", …)`.
+2. Une fois la page terminée, ajouter `prete: true` à sa ligne dans `PAGES` (`commun.js`) :
+   elle paraît alors dans la navigation de toutes les pages.
+
 ## Modifier le format du JSON
 
-Tout changement incompatible incrémente `SCHEMA` dans `export_json.py` **et** dans `app.js`
+Tout changement incompatible incrémente `SCHEMA` dans `export_json.py` **et** dans `prevision.js`
 (un test vérifie l'égalité). Une page ouverte avec un autre schéma affiche un message au
 lieu de valeurs fausses.

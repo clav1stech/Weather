@@ -5,36 +5,75 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>Megève – Bulletin neige</title>
-<meta name="description" content="Probabilités de neige et de pluie à Megève, jour par jour.">
+<title>Prévision neige – Megève</title>
+<meta name="description" content="Quand, combien et jusqu’où neige-t-il à Megève : 48 heures par altitude et tendance à 15 jours.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
-<link rel="preload" href="donnees/bulletin.json" as="fetch" crossorigin>
-<script src="app.js" defer></script>
+<link rel="preload" href="donnees/prevision.json" as="fetch" crossorigin>
+<script src="prevision.js" type="module"></script>
 </head>
 <body>
 <main>
 <header>
   <span class="wordmark">WEATHER</span>
+  <nav id="nav" aria-label="Pages"></nav>
   <dl class="ages" id="ages" hidden>
     <div><dt>Page générée</dt><dd id="age-export"></dd></div>
     <div><dt>Prévisions sources</dt><dd id="age-sources"></dd></div>
   </dl>
 </header>
 <div class="lieu">
-  <div><p class="discret">Haute-Savoie, bulletin neige</p><h1>Megève</h1></div>
-  <div class="choix" id="sites" role="group" aria-label="Lieu" hidden></div>
+  <div><p class="discret">Haute-Savoie, prévision neige</p><h1>Megève</h1></div>
 </div>
 <div id="alerte" class="alerte" role="alert" hidden></div>
-<div id="message" class="panneau message" role="status">Chargement du bulletin…</div>
-<noscript><p class="panneau message">Cette page a besoin de JavaScript pour afficher le bulletin.</p></noscript>
+<div id="message" class="panneau message" role="status">Chargement des données…</div>
+<noscript><p class="panneau message">Cette page a besoin de JavaScript pour afficher la prévision.</p></noscript>
 
 <div id="contenu" hidden>
+  <p id="apercu-vide" class="panneau vide" hidden></p>
+  <section id="essentiel" aria-label="L’essentiel">
+    <div class="tuiles" id="tuiles"></div>
+    <p class="discret petit" id="runs"></p>
+  </section>
+
+  <section class="panneau" id="bloc-h48" aria-labelledby="titre-h48">
+    <h2 id="titre-h48">Prochaines 48 heures</h2>
+    <p class="discret">Pluie et neige heure par heure à quatre altitudes. <span id="h48-etat"></span></p>
+    <p id="h48-vide" class="vide" hidden></p>
+    <div id="h48-corps">
+      <div class="cles" id="h48-cles"></div>
+      <div class="trace haute" id="h48"></div>
+      <div class="duo texte">
+        <div class="defile" id="bilan" tabindex="0" role="region" aria-label="Bilan quotidien par altitude"></div>
+        <div id="h48-appui" class="appui"></div>
+      </div>
+      <details><summary>D’où viennent ces heures</summary><ul id="provenance"></ul></details>
+      <details><summary>Tableau heure par heure</summary>
+        <div class="defile long" id="heures" tabindex="0" role="region" aria-label="Tableau heure par heure"></div></details>
+    </div>
+  </section>
+
+  <div class="partie"><div><h2>Jour par jour</h2><p class="discret">Choisissez un lieu, puis un jour : le détail suit.</p></div>
+    <div class="choix" id="sites" role="group" aria-label="Lieu"></div></div>
+  <section class="panneau">
+    <div class="tete">
+      <div><h3>Comparer les prochains jours</h3><p class="discret" id="jours-legende"></p></div>
+      <div class="choix" id="horizons" role="group" aria-label="Horizon">
+        <button type="button" data-horizon="7">7 jours</button><button type="button" data-horizon="15">15 jours</button>
+      </div>
+    </div>
+    <div class="jours" id="jours" role="group" aria-label="Choisir un jour"></div>
+    <p class="discret petit">◐ couverture partielle, ⌛ données périmées, ⎇ copie git gelée, — aucune donnée.</p>
+    <details><summary>Tableau des probabilités par jour</summary>
+      <div class="defile" id="tableau" tabindex="0" role="region" aria-label="Tableau des probabilités par jour"></div>
+    </details>
+  </section>
+
   <section class="panneau une" aria-labelledby="une-titre">
     <div class="une-tete">
       <div aria-live="polite">
         <p class="discret" id="une-date"></p>
-        <h2 id="une-titre"></h2>
+        <h3 id="une-titre"></h3>
         <p class="discret" id="une-etat"></p>
       </div>
       <dl class="chiffres" id="chiffres"></dl>
@@ -48,23 +87,9 @@
     </div>
   </section>
 
-  <section class="panneau">
-    <div class="tete">
-      <div><h2>Comparer les prochains jours</h2><p class="discret" id="jours-legende"></p></div>
-      <div class="choix" id="horizons" role="group" aria-label="Horizon">
-        <button type="button" data-horizon="7">7 jours</button><button type="button" data-horizon="15">15 jours</button>
-      </div>
-    </div>
-    <div class="jours" id="jours" role="group" aria-label="Choisir un jour"></div>
-    <p class="discret petit">◐ couverture partielle, ⌛ données périmées, ⎇ copie git gelée, — aucune donnée.</p>
-    <details><summary>Tableau des probabilités par jour</summary>
-      <div class="defile" id="tableau" tabindex="0" role="region" aria-label="Tableau des probabilités par jour"></div>
-    </details>
-  </section>
-
   <div class="duo">
     <section class="panneau">
-      <div class="tete"><div><h2>Évolution de la prévision</h2><p class="discret" id="rev-legende"></p></div><span class="ecart" id="ecart"></span></div>
+      <div class="tete"><div><h3>Évolution de la prévision</h3><p class="discret" id="rev-legende"></p></div><span class="ecart" id="ecart"></span></div>
       <div id="rev">
         <div class="legende" id="legende" role="group" aria-label="Courbes affichées"></div>
         <div class="graphe" id="graphe"></div>
@@ -75,10 +100,44 @@
       <p id="rev-vide" class="vide"></p>
     </section>
     <section class="panneau">
-      <h2>Pluie et neige par altitude</h2><p class="discret" id="coupe-legende"></p>
+      <h3>Pluie et neige par altitude</h3><p class="discret" id="coupe-legende"></p>
       <div id="coupe"></div>
     </section>
   </div>
+
+  <section class="panneau" id="bloc-tendance" aria-labelledby="titre-tendance">
+    <h2 id="titre-tendance">Tendance à 15 jours</h2>
+    <p class="discret">Trois lectures sur les mêmes jours. Plus l’échéance est lointaine, plus les scénarios divergent.</p>
+
+    <h3>Quel temps au village ?</h3>
+    <p class="discret">Part des scénarios de chaque type, et scénario dominant au-dessus. Ensembles mondiaux, heures à venir.</p>
+    <p id="types-vide" class="vide" hidden></p>
+    <div class="trace" id="types"></div>
+    <div class="cles" id="types-cles"></div>
+    <ul class="appui" id="types-appui"></ul>
+
+    <h3>Combien de neige au Mont d’Arbois ?</h3>
+    <p id="cumuls-vide" class="vide" hidden></p>
+    <div id="cumuls-bloc">
+      <p class="appui" id="jours-neige"></p>
+      <div class="trace" id="cumuls"></div>
+      <div class="cles" id="cumuls-cles"></div>
+    </div>
+
+    <h3>Jusqu’où descend la neige ?</h3>
+    <p id="lpn-vide" class="vide" hidden>Iso 0° absente des runs disponibles.</p>
+    <div id="lpn-bloc">
+      <div class="trace" id="lpn"></div>
+      <div class="cles" id="lpn-cles"></div>
+    </div>
+
+    <details><summary>Tableau jour par jour</summary>
+      <div class="defile" id="tendance-table" tabindex="0" role="region" aria-label="Tableau de la tendance"></div>
+      <p>* Journée partielle. Dominant et répartition : ensembles mondiaux au village. Cumuls : Mont d’Arbois.</p></details>
+    <details><summary>Contexte synoptique et masse d’air</summary><p id="contexte"></p>
+      <p>Médianes des ensembles sur cinq jours. Z500 et T500 décrivent l’atmosphère vers 5 500 m : une altitude Z500 en hausse annonce plutôt un temps stable, en baisse un temps perturbé. Aucun seuil de neige n’en dépend.</p></details>
+    <details><summary>Seuils, pondérations et couverture des modèles</summary><dl class="methode" id="methode"></dl></details>
+  </section>
 
   <footer>
     <details id="sources"><summary>Sources et couverture</summary>

@@ -1,0 +1,59 @@
+name: Site statique neige (pilote)
+
+# Déclenchement manuel seul. Lecture seule du magasin de données : aucun commit,
+# aucun parquet, aucune collecte. Un export refusé arrête le job avant la
+# publication, le site en ligne garde alors sa version précédente.
+on:
+  workflow_dispatch:
+    inputs:
+      publier:
+        description: "Publier sur Cloudflare (sinon : export et artefact seulement)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-neige
+  cancel-in-progress: false
+
+jobs:
+  site-neige:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Export JSON
+        env:
+          WEATHER_STORE: "1"
+          # Élève seulement le quota de lecture de l'API GitHub.
+          GITHUB_DISPATCH_TOKEN: ${{ github.token }}
+        run: python apps/snow/site/export_json.py
+
+      - name: Conserver le site généré
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-neige
+          path: apps/snow/site/public
+          retention-days: 7
+
+      - name: Publier sur Cloudflare
+        if: inputs.publier
+        working-directory: apps/snow/site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.177.0 deploy

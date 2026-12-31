@@ -77,13 +77,9 @@ def _bandeau_prochaine_neige(daily_sommet):
 
 def _tuile_lpn(lpn):
     """Tuile Limite pluie-neige (48 h) — CONSERVÉE telle quelle."""
-    if lpn is not None and not lpn.empty:
-        lpn48 = lpn[lpn["valid_time"] <= pd.Timestamp.now() + pd.Timedelta(hours=48)]
-        val = float((lpn48 if not lpn48.empty else lpn)["lpn"].median())
-        au_village = logic.neige_au_site(val, "village")
-        au_sommet = logic.neige_au_site(val, "sommet")
-        detail = ("neige jusqu'en vallée" if au_village
-                  else "neige au sommet" if au_sommet else "pluie aux deux points")
+    limite = logic.limite_pluie_neige_48h(lpn)
+    if limite is not None:
+        val, detail = limite
         kpi_card("Limite pluie-neige (48 h)", f"{val:.0f}", unite="m", sub=detail)
     else:
         kpi_card("Limite pluie-neige (48 h)", "n/d",

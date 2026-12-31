@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Modèles – Megève</title>
+<meta name="description" content="Ce que prévoit chaque modèle météo pour Megève et le Mont d’Arbois, run par run.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="donnees/modeles.json" as="fetch" crossorigin>
+<script src="modeles.js" type="module"></script>
+</head>
+<body>
+<main>
+<header>
+  <span class="wordmark">WEATHER</span>
+  <nav id="nav" aria-label="Pages"></nav>
+  <dl class="ages" id="ages" hidden>
+    <div><dt>Page générée</dt><dd id="age-export"></dd></div>
+  </dl>
+</header>
+<div class="lieu">
+  <div><p class="discret">Megève, prévisions brutes de chaque modèle</p><h1>Modèles</h1></div>
+</div>
+<div id="alerte" class="alerte" role="alert" hidden></div>
+<div id="message" class="panneau message" role="status">Chargement des données…</div>
+<noscript><p class="panneau message">Cette page a besoin de JavaScript pour afficher les prévisions.</p></noscript>
+
+<div id="contenu" hidden>
+  <section aria-labelledby="titre-ensembles">
+    <h2 id="titre-ensembles">Ensembles mondiaux à 15 jours</h2>
+    <p class="discret note">Chaque modèle est lancé plusieurs fois avec des départs légèrement différents. Chaque lancement est un scénario, ou « membre ». Plus les scénarios s’écartent, moins la prévision est sûre.</p>
+    <div class="reglages">
+      <label>Run <select id="run"></select></label>
+      <div class="choix" id="lieux" role="group" aria-label="Lieu"></div>
+      <label>Variable <select id="variable"></select></label>
+    </div>
+    <p class="appui" id="run-aide"></p>
+    <p class="appui" id="run-sources" role="status"></p>
+  </section>
+
+  <div id="run-vide" class="panneau message" hidden></div>
+  <div id="run-corps">
+    <section class="panneau" aria-labelledby="titre-eventail">
+      <h3 id="titre-eventail"></h3>
+      <p class="discret" id="variable-note"></p>
+      <p id="variable-vide" class="vide" hidden></p>
+      <div id="variable-corps">
+        <h3 class="espace">Tous les scénarios réunis</h3>
+        <div class="trace haute" id="eventail"></div>
+        <div class="cles" id="eventail-cles"></div>
+        <h3 class="espace">Modèle par modèle</h3>
+        <div class="trace haute" id="medianes"></div>
+        <div class="cles" id="medianes-cles"></div>
+        <ul class="appui" id="reserves"></ul>
+        <div class="tete espace">
+          <details id="table-bloc"><summary>Tableau heure par heure</summary></details>
+          <button type="button" class="bouton" id="csv">Exporter en CSV</button>
+        </div>
+        <div class="defile long" id="table" tabindex="0" role="region" aria-label="Tableau heure par heure" hidden></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="suite" aria-labelledby="titre-fine">
+    <h2 id="titre-fine">Maille fine Météo-France</h2>
+    <p class="discret note">Modèles à maille de 1 à 10 km, sur quelques heures à quelques jours. Ils décrivent mieux le relief que les ensembles mondiaux. Chaque source est montrée seule, sans mélange.</p>
+    <div class="reglages"><div class="choix" id="lieux-fine" role="group" aria-label="Lieu, maille fine"></div></div>
+
+    <div class="panneau">
+      <div class="tete"><div><h3>Heure par heure</h3><p class="discret" id="meteo-legende"></p></div>
+        <div class="choix" id="meteo-modeles" role="group" aria-label="Modèle"></div></div>
+      <p id="meteo-vide" class="vide" hidden></p>
+      <div id="meteo-corps">
+        <p class="appui" id="meteo-bilan"></p>
+        <p class="discret petit">Pluie et neige, en mm d’eau tombés pendant l’heure qui précède</p>
+        <div class="trace" id="meteo-eau"></div>
+        <div class="cles" id="meteo-cles"></div>
+        <p class="discret petit espace">Température à 2 m, en °C</p>
+        <div class="trace basse" id="meteo-t"></div>
+      </div>
+      <h3 class="espace">Type de précipitation, AROME-PI</h3>
+      <p class="discret" id="types-legende"></p>
+      <p id="types-vide" class="vide" hidden></p>
+      <div class="defile" id="types" tabindex="0" role="region" aria-label="Type de précipitation heure par heure"></div>
+      <p class="discret petit note" id="types-note">Lecture provisoire : la signification des codes reste à confirmer sur le terrain, le code brut est donc affiché. Le type vaut pour le dernier quart d’heure : il peut différer du cumul de l’heure.</p>
+    </div>
+
+    <div class="duo" id="ensembles"></div>
+    <p class="discret petit note" id="ensembles-note"></p>
+  </section>
+
+  <footer>
+    <details><summary>Lire les graphiques, sources et méthode</summary>
+      <dl class="methode" id="methode"></dl>
+    </details>
+    <p class="discret">Heures de Paris. Cycles en heure UTC (Z).</p>
+  </footer>
+</div>
+</main>
+</body>
+</html>

@@ -143,6 +143,18 @@ def neige_au_site(lpn_m, site_code):
     return lpn_m <= SC.SITE_BY_CODE[site_code]["alt"]
 
 
+def limite_pluie_neige_48h(lpn, now=None):
+    """(altitude, conséquence aux deux points) : médiane de `lpn_series` sur 48 h,
+    ou sur tout l'horizon si rien n'y tombe. None si l'iso 0° est absent."""
+    if lpn is None or lpn.empty:
+        return None
+    lpn48 = lpn[lpn["valid_time"] <= (now or pd.Timestamp.now()) + pd.Timedelta(hours=48)]
+    val = float((lpn48 if not lpn48.empty else lpn)["lpn"].median())
+    return val, ("neige jusqu'en vallée" if neige_au_site(val, "village")
+                 else "neige au sommet" if neige_au_site(val, "sommet")
+                 else "pluie aux deux points")
+
+
 def t850_label(t850_c, site_code):
     """Lecture masse d'air du site : « neige probable » si t850 ≤ seuil du
     site, « redoux pluvieux » au-delà de SEUIL_T850_REDOUX, entre-deux sinon."""
@@ -179,11 +191,11 @@ def pmsl_bascule(sub_village):
     return bascule.index[0] if not bascule.empty else None
 
 
-def contexte_synoptique(sub_village):
+def contexte_synoptique(sub_village, now=None):
     """Phrase de CONTEXTE z500/t500 (médianes d'ensemble sur les 5 prochains
     jours) — qualitatif pur, aucun seuil de risque, None si variables absentes
     (dégradation silencieuse, même discipline que Z500 côté canicule)."""
-    horizon = pd.Timestamp.now() + pd.Timedelta(days=5)
+    horizon = (now or pd.Timestamp.now()) + pd.Timedelta(days=5)
     sub = sub_village[sub_village["valid_time"] <= horizon]
     piv_z = member_matrix(sub, "z500")
     piv_t = member_matrix(sub, "t500")

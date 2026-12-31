@@ -1,0 +1,10 @@
+# Site statique du bulletin neige (pilote) : aucun code serveur, seulement des fichiers.
+name = "weather-bulletin-neige"
+compatibility_date = "2026-12-01"
+
+# Adresse publique en *.workers.dev ; l'indexation est refusée par public/_headers.
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./public"

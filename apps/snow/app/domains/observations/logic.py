@@ -7,6 +7,8 @@ import pandas as pd
 
 from apps.snow import snow_config as SC
 
+INVERSION_GRADIENT_MAX = 3.0   # °C/1000 m : en dessous, inversion probable
+
 
 def est_perimee(valid_time, now=None):
     """True si l'observation est plus vieille que OBS_PERIMEE_H — elle doit
@@ -60,13 +62,18 @@ def gradient_thermique(latest):
     return float((bas["t"] - haut["t"]) / d_alt * 1000.0)
 
 
-def txtn_jours_complets(daily, n_jours=7):
+def inversion_probable(gradient):
+    """True si la température baisse trop peu avec l'altitude (°C/1000 m)."""
+    return gradient < INVERSION_GRADIENT_MAX
+
+
+def txtn_jours_complets(daily, n_jours=7, now=None):
     """Les Tx/Tn journaliers des `n_jours` derniers jours RÉVOLUS quasi
     complets (n_heures ≥ OBS_JOUR_COMPLET_MIN_H) — un jour troué ou en cours
     donnerait de faux extrêmes. DataFrame vide si rien ne qualifie."""
     if daily is None or daily.empty:
         return daily
-    aujourdhui = pd.Timestamp.now().normalize()
+    aujourdhui = (pd.Timestamp.now() if now is None else pd.Timestamp(now)).normalize()
     ok = daily[(daily["date"] < aujourdhui)
                & (daily["n_heures"] >= SC.OBS_JOUR_COMPLET_MIN_H)]
     if ok.empty:

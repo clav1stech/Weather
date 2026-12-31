@@ -78,7 +78,7 @@ def page_observations(runs, sig):
                        "prévue de la Vue d'ensemble)")
     grad = logic.gradient_thermique(latest)
     if grad is not None:
-        détail = " (inversion probable)" if grad < 3.0 else ""
+        détail = " (inversion probable)" if logic.inversion_probable(grad) else ""
         signaux.append(f"gradient observé **{grad:.1f} °C/1000 m**{détail}")
     if signaux:
         st.caption(" · ".join(signaux))

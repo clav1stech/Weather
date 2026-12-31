@@ -1,6 +1,6 @@
 // Page Modèles. Affichage seul : statistiques, arrondis, écarts et motifs viennent
 // des JSON (apps/snow/site/modeles.py). Seule l'horloge est évaluée ici.
-import {$, h, s, nb, ecart, liste, boutons, tableau, instant, depasse, age, naviguer, charger} from "./commun.js";
+import {$, h, s, nb, ecart, liste, queue, boutons, tableau, instant, depasse, age, naviguer, charger} from "./commun.js";
 import {STYLE, axeDates, axeHeures, bande, cadre, cleTrait, colonne, courbes, echelle, poser, surRedimension} from "./graphes.js";
 
 const SCHEMA = 1;
@@ -66,7 +66,7 @@ async function chargerRun() {
 
 function sourcesDuRun() {
   $("run-sources").replaceChildren(h("b", {}, "Runs affichés : "),
-    run.sources.map(x => `${x.modele} ${x.cycle}, ${age(x.date)}${x.reserve ? ` (${x.reserve}, aucun run à horizon plein)` : ""}`).join(" ; ") + ".",
+    run.sources.map(x => `${x.modele} ${x.cycle}, ${age(x.date)}${x.reserve ? ` (${x.reserve}, aucun run à horizon plein)` : ""}${queue(x)}`).join(" ; ") + ".",
     run.absents.length ? ` Sans ${run.absents.map(x => `${x.modele} : ${x.motif}`).join(" ; ")}.` : "");
 }
 
@@ -321,7 +321,7 @@ function afficher(donneesPage) {
   d = donneesPage;
   for (const id of ["contenu", "ages"]) $(id).hidden = false;
   etat.modele = (d.maille_fine.deterministes.find(m => !m.motif) ?? d.maille_fine.deterministes[0]).modele;
-  $("methode").replaceChildren(...[...METHODE, ["Sources", `Ensembles ECMWF, AIFS et GEFS par Open-Meteo, runs des ${d.fenetre_jours} derniers jours. Maille fine : Météo-France. ${d.origine === "git_gele" ? "⎇ Copie git gelée." : "Magasin de données."}`]]
+  $("methode").replaceChildren(...[...METHODE, ["Sources", `Ensembles ECMWF, AIFS et GEFS par Open-Meteo, runs des ${d.fenetre_jours} derniers jours. Maille fine Météo-France : ${d.maille_fine.portees}. ${d.origine === "git_gele" ? "⎇ Copie git gelée." : "Magasin de données."}`]]
     .map(([t, x]) => h("div", {}, h("dt", {}, t), h("dd", {}, x))));
   $("run").addEventListener("change", () => { etat.fichier = $("run").value; chargerRun(); });
   $("variable").addEventListener("change", () => { etat.variable[etat.lieu] = $("variable").value; rendreRun(); });

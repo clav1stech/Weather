@@ -34,14 +34,14 @@ from apps.snow.app.domains.neige.revisions import (METHODE_REVISIONS,  # noqa: E
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site.apercu import construire_apercu  # noqa: E402
 from apps.snow.site.commun import (ExportRefuse, cycle, entete, iso,  # noqa: E402
-                                   nul, pct, serialiser)
+                                   nul, pct, serialiser, type_connu)
 from apps.snow.site.fiabilite import construire_fiabilite  # noqa: E402
 from apps.snow.site.modeles import construire_modeles  # noqa: E402
 from apps.snow.site.observations import construire_observations  # noqa: E402
 from core.ui.dates import date_fr  # noqa: E402
 
 # À incrémenter à tout changement incompatible, avec SCHEMA dans prevision.js.
-SCHEMA = 2
+SCHEMA = 3
 N_JOURS = 15
 SORTIE = os.path.join(_ICI, "public", "donnees")
 # Seuls fichiers que l'export peut supprimer : ceux des runs, nommés par cycle.
@@ -79,6 +79,8 @@ def _revisions(series):
     ref = next(iter(series.values()))
     delta = nul(ref["delta_pp"].iloc[-1]) if len(ref) else None
     return {"motif": None, "delta": None if delta is None else round(delta),
+            "trous": int(ref["proba"].isna().sum()),
+            "changements": int((ref["composition_changee"] == True).sum()),  # noqa: E712
             "series": {e: [
                 {"e": iso(p.edition), "proba": nul(p.proba), "pct": pct(p.proba),
                  "delta": None if nul(p.delta_pp) is None else round(p.delta_pp),
@@ -141,7 +143,8 @@ def _coupe(heure):
         db.load_hd(db.hd_signature()), db.mf_local_signature(), heure.tz_localize(None))
     jours = {}
     if profil.available:
-        d = profil.daily
+        # Une heure de type inconnu n'entre dans aucun créneau.
+        d = profil.daily[type_connu(profil.daily)]
         for jour, g in d.groupby(pd.to_datetime(d["date"])):
             colonnes, lignes = B.creneaux_phase(g)
             jours[f"{jour:%Y-%m-%d}"] = {"colonnes": colonnes, "lignes": [

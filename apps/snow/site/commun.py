@@ -5,8 +5,11 @@ import json
 
 import pandas as pd
 
+from apps.snow import snow_config as SC
+from apps.snow.app.data import db
 from apps.snow.app.domains.neige.contrat import _paris
 from apps.snow.app.runtime import LOCAL_TZ
+from core.version import SHARED_VERSION
 
 # Cible d'un export toutes les 2 h : deux passages manqués sont tolérés.
 ALERTE_EXPORT_H = 6
@@ -29,7 +32,7 @@ def entete(schema, maintenant):
         "genere_le": maintenant.tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
         "perime_le": (maintenant + pd.Timedelta(hours=ALERTE_EXPORT_H))
         .tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
-        "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris"}
+        "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris", "version": SHARED_VERSION}
 
 
 def nul(x):
@@ -67,6 +70,19 @@ def utc(df, cles):
     ete = ~df.duplicated([*cles, "valid_time"])
     return (df["valid_time"].dt.tz_localize(LOCAL_TZ, ambiguous=ete.to_numpy())
             .dt.tz_convert("UTC"))
+
+
+def type_connu(profil):
+    """Heures d'une coupe maille fine dont le type de précipitation est connu. Sans
+    iso 0° (AROME HD n'en publie pas, ICON-D2 s'arrête avant lui), `weather_type`
+    range toute l'eau en pluie, même par −5 °C."""
+    return ((profil["source"] != "Maille fine HD") | (profil["phase"] == "sec")
+            | profil["lpn_m"].notna())
+
+
+def hors_cycle(modele, run_date):
+    """Vrai si le modèle s'arrête normalement plus tôt à ce cycle (ECMWF 06Z et 18Z)."""
+    return db.utc_cycle(run_date).hour not in SC.EXPECTED_CYCLES_BY_LABEL[modele]
 
 
 def cycle(run_date):

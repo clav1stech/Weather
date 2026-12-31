@@ -16,8 +16,8 @@ from apps.snow.app.domains.neige import weather_type as W
 from apps.snow.app.pages import meteofrance as MF
 from apps.snow.app.pages.explore import _VARS, _seuils_repere
 from apps.snow.app.runtime import LOCAL_TZ
-from apps.snow.site.commun import (ExportRefuse, cycle, entete, iso, nombre,
-                                   nul, serialiser, utc)
+from apps.snow.site.commun import (ExportRefuse, cycle, entete, hors_cycle, iso,
+                                   nombre, nul, serialiser, utc)
 from core.stats.ensemble import model_data, super_ensemble
 
 # À incrémenter à tout changement incompatible, avec SCHEMA dans modeles.js.
@@ -135,7 +135,7 @@ def _run(sub, historique, reduits=None, cycle_unique=None):
                                 for c, m in historique[modele][avant].items()})
         sources.append({
             "modele": modele, "cycle": cycle(rd), "date": iso(rd),
-            "reserve": (reduits or {}).get(modele),
+            "reserve": (reduits or {}).get(modele), "hors_cycle": hors_cycle(modele, rd),
             "precedent": None if avant is None else cycle(avant)})
     # Première échéance postérieure au départ du run le plus récent du lot.
     depart = int((heures < pd.Timestamp(iso(dates.max())).tz_convert("UTC")).sum())
@@ -253,6 +253,14 @@ def _type_precipitation(sig, t):
             "lignes": {s: [li.get(h) for h in heures] for s, li in lignes.items()}}
 
 
+_PORTEES = (
+    f"{SC.AROME_PI_MODEL} jusqu'à {SC.AROME_PI_HORIZON_H} h, "
+    f"{SC.AROME_IFS_MODEL} jusqu'à {SC.AROME_IFS_HORIZON_H} h, "
+    f"{SC.PE_AROME_MODEL} ({SC.PE_AROME_MEMBER_COUNT} scénarios) jusqu'à "
+    f"{SC.PE_AROME_DAILY_STEPS_S[-1] // 3600} h, {SC.PE_ARPEGE_MODEL} "
+    f"({SC.PE_ARPEGE_MEMBER_COUNT} scénarios) jusqu'à {SC.PE_ARPEGE_DAILY_STEPS_S[-1] // 3600} h")
+
+
 def _maille_fine(maintenant):
     sig = db.mf_local_signature()
     t = maintenant.tz_convert(LOCAL_TZ).tz_localize(None)
@@ -264,6 +272,7 @@ def _maille_fine(maintenant):
             _ensemble(SC.PE_ARPEGE_MODEL,
                       db.latest_mf_regional_members(db.mf_regional_signature()),
                       SC.PE_ARPEGE_MEMBER_COUNT)],
+        "portees": _PORTEES,
         "paliers": [f"{s:.0f}" for s in SC.PALIERS_NEIGE_CM],
         "ratio": nombre(W.RATIO_NEIGE_CM_PAR_MM, 0),
         "types": _type_precipitation(sig, t)}

@@ -39,7 +39,7 @@ header{border-bottom:1px solid var(--trait);padding-bottom:14px}
 .autres{list-style:none;padding:0;font-size:13px}.autres li{display:grid;grid-template-columns:225px 90px 1fr;gap:0 12px;padding:5px 0;border-bottom:1px solid var(--trait)}.autres span:first-child{font-weight:600}.autres li.discret{display:block}
 summary{cursor:pointer;font-size:13px;padding:6px 0;width:fit-content}
 details p,details ul{font-size:13px;max-width:75ch;color:var(--discret);margin:4px 0}
-.neige,.neigeux{--c:var(--neige);--f:var(--f-neige)}.pluie,.pluvieux{--c:var(--pluie);--f:var(--f-pluie)}.mixte{--c:var(--mixte);--f:var(--f-mixte)}.sec{--c:var(--sec);--f:var(--f-sec)}.precip{--c:var(--texte)}
+.neige,.neigeux{--c:var(--neige);--f:var(--f-neige)}.pluie,.pluvieux{--c:var(--pluie);--f:var(--f-pluie)}.mixte{--c:var(--mixte);--f:var(--f-mixte)}.sec{--c:var(--sec);--f:var(--f-sec)}.precip{--c:var(--texte)}.inconnu{--f:var(--discret)}
 .valeur,tbody th[class]{color:var(--c)}
 .jours{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:7px;margin:14px 0 10px}
 /* La case se remplit comme un manteau neigeux : hauteur = probabilité, teinte = palier. */

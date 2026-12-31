@@ -28,6 +28,7 @@ from apps.snow.app.data.runsets import latest_complete_run_sub  # noqa: E402
 from apps.snow.app.domains.neige import weather_type as W  # noqa: E402
 from apps.snow.app.domains.observations import logic as OL  # noqa: E402
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
+from apps.snow.site.commun import type_connu  # noqa: E402
 from apps.snow.site import apercu as A  # noqa: E402
 from apps.snow.site import export_json as X  # noqa: E402
 from apps.snow.site import fiabilite as XF  # noqa: E402
@@ -128,7 +129,7 @@ def test_coupe_egale_au_bulletin():
                                       db.mf_local_signature(), heure.tz_localize(None))
     assert bool(x["coupe"]["jours"]) == profil.available
     for date, coupe in x["coupe"]["jours"].items():
-        d = profil.daily
+        d = profil.daily[type_connu(profil.daily)]
         cols, lignes = B.creneaux_phase(d[pd.to_datetime(d["date"]) == pd.Timestamp(date)])
         assert coupe["colonnes"] == cols
         assert [[c["phase"] or "—" for c in li["cellules"]] for li in coupe["lignes"]] == \
@@ -165,7 +166,22 @@ def test_apercu_egal_aux_fonctions_de_la_vue_d_ensemble():
     assert (a["h48"]["motif"] is None) == profil.available
     if profil.available:
         lus = [c["phase"] for h in a["h48"]["heures"] for c in h["cases"] if c]
-        assert lus == list(profil.daily.sort_values(["valid_time", "altitude_m"])["phase"])
+        d = profil.daily.sort_values(["valid_time", "altitude_m"])
+        assert lus == list(d["phase"].where(type_connu(d), "inconnu"))
+
+
+def test_sans_iso_zero_le_type_est_inconnu_jamais_pluie():
+    base = {"source": "Maille fine HD", "phase": "pluie", "precip_mm": 2.0, "pluie_mm": 2.0,
+            "lpn_m": float("nan"), "altitude_m": W.SITE_VILLAGE_M, "t2m_c": -4.0}
+    d = pd.DataFrame([base, base | {"lpn_m": 1500.0}, base | {"phase": "sec"},
+                      base | {"source": "AROME-PI"}])
+    d["valid_time"] = pd.Timestamp("2027-01-02 14:00")
+    assert list(type_connu(d)) == [False, True, True, True]
+    d.loc[~type_connu(d), ["phase", "pluie_mm"]] = "inconnu", float("nan")
+    assert A._texte_heure(d.iloc[0]) == "2,0 mm d'eau, pluie ou neige"
+    reserves = A._reserves(d)
+    assert "Leurs 2,0 mm" in reserves[0] and "grésil" in reserves[1]
+    assert A._reserves(d[d["phase"] == "sec"].assign(pluie_mm=0.0)) == []
 
 
 def test_apercu_absences_et_signal_faible():

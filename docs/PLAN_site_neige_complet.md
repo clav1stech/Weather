@@ -146,6 +146,85 @@ contient des runs « complets ». Sur 97 cycles 0Z/12Z d'ECMWF_MEAN, 3 seulement
 06Z/18Z : ces runs ne semblent passer que si le cycle précédent manque, donc avec sa queue que rien ne
 permet alors de reconnaître. La page le signale ; le pipeline n'a pas été touché.
 
+## Contrôle de parité (lot 5, 2026-12-31)
+
+Toutes les pages Streamlit ont été rendues sur les mêmes données que l'export et comparées valeur
+par valeur : 543 536 valeurs identiques, 247 différentes, toutes expliquées ci-dessous.
+
+États : **identique** (mêmes valeurs), **voulu** (différence choisie et expliquée), **corrigé**
+(écart ou manque comblé dans ce lot), **sans objet**.
+
+| Page Streamlit | Élément | Sur le site | État |
+|---|---|---|---|
+| Barre latérale | Version de l'application | Pied de chaque page | corrigé |
+| | Dernier run, modèles manquants au dernier cycle | Prévision, sous les tuiles ; Fiabilité | corrigé |
+| | Portée et nombre de scénarios des sources Météo-France | Modèles, « Sources » | corrigé |
+| | Bouton « Rafraîchir » | Recharger la page suffit | sans objet |
+| Bulletin neige | Cartes, scénario, probabilités sur 15 jours, deux lieux | Prévision, « Jour par jour » | identique |
+| | Maille fine et cumuls Météo-France | Prévision, sous le scénario | identique |
+| | Révisions : courbes, symboles, éditions | Prévision, « Évolution de la prévision » | identique |
+| | Révisions : nombre de trous et de changements de modèles | Même endroit, dans la légende | corrigé |
+| | Coupe par altitude | Prévision, « Pluie et neige par altitude » | identique, sauf heures de type inconnu |
+| | États, âges, origine des données | Glyphes, « Sources et couverture » | identique |
+| Vue d'ensemble | Trois tuiles et dernier run à horizon plein | Prévision, en tête | identique |
+| | 48 heures, bilan, cumul au sommet, iso 0° minimale | Prévision, « Prochaines 48 heures » | identique, sauf heures de type inconnu |
+| | Provenance des heures | « D'où viennent ces heures » | corrigé (repli annoncé à tort sans donnée) |
+| | Type de temps, repère maille fine, membres non classés | Prévision, « Tendance à 15 jours » | voulu (régional à part) |
+| | Cumuls, jours à neige, messages « aucun signal » | Même section | identique |
+| | Limite pluie-neige | Même section | voulu (bornée à 0 m) |
+| | Contexte synoptique, seuils, pondérations | Volets repliés | identique |
+| Observations | Cartes des stations | Observations | voulu (un seul relevé par carte) |
+| | Iso 0 °C, gradient, inversion | Observations | voulu (stations à la même heure) |
+| | Températures comparées, Tx/Tn | Observations | identique |
+| | Neige au sol | Observations | identique (aucune donnée des deux côtés) |
+| Explorer un run | Choix du run, du lieu, de la variable | Modèles | identique |
+| | Éventail, médianes, seuils, table, export CSV | Modèles | identique, aux arrondis près |
+| Maille fine Météo-France | Météogramme, type de précipitation | Modèles | identique |
+| | PE-AROME : dispersion et probabilités | Modèles | identique |
+| | PE-ARPEGE | Modèles | non comparable (aucune donnée) |
+| Convergence des runs | Courbes, bandes, bilans, heatmap d'un modèle | Fiabilité | identique |
+| | Les mêmes en « Tous modèles » | Fiabilité | voulu (heures communes) : 156 points, 6 bornes, 9 bilans, 66 cases |
+| Contrôle des runs | Tuiles, synthèse, anomalies | Fiabilité | identique |
+| | Complétude des runs | Fiabilité | voulu : le site montre le dernier cycle en entier, Streamlit le coupe (2 cases) |
+| Lancer le pipeline | Page d'action | Reste dans Streamlit | sans objet |
+
+Les 8 autres différences sont typographiques (espace des milliers, « +0,0 » pour « 0,0 »).
+
+### Heures de type inconnu
+AROME HD ne fournit pas l'iso 0°. Quand ICON-D2 s'arrête avant lui, en fin de fenêtre, `weather_type`
+range toute l'eau en pluie : il a affiché 1,7 à 2,9 mm de « pluie » à 2 000 m par −4 °C. Le site montre
+ces heures en « Type inconnu », avec leur quantité d'eau, et les retire du bilan, de la coupe et du
+repère maille fine. Streamlit garde ce défaut, à corriger dans `hd_vertical_hourly_profile`.
+
+### Cas dégradés vérifiés
+| Cas | Résultat |
+|---|---|
+| Ensembles absents, sans précipitations, ou magasin illisible | Export refusé, fichiers en place conservés |
+| Observations absentes | Export refusé |
+| Maille fine absente (Open-Meteo, Météo-France, ou les deux) | « — » et motif affiché, le reste de la page demeure |
+| GEFS absent | Limite pluie-neige « — », modèle manquant nommé |
+| Dernier run ECMWF coupé à 100 h | Run précédent à horizon plein retenu |
+| Export de plus de 6 h | Bandeau d'alerte |
+| Passage à l'heure d'hiver et d'été | Jours de 25 h et 23 h, décalages horaires justes |
+
+Limite connue : la nuit du passage à l'heure d'hiver, la coupe des 48 heures n'a qu'une des deux
+heures « 02:00 ». Elle vient de la fonction partagée avec Streamlit, qui fusionne les heures de même nom.
+
+### Points de collecte
+- **ECMWF 06Z et 18Z** : la fin vient bien d'un autre cycle. Au-delà de 150 h, les scénarios du
+  27/12 18Z, du 29/12 12Z et du 31/12 00Z sont identiques à ceux du run stocké juste avant. Sur 11 des
+  14 cycles 06Z et 18Z, la température en altitude saute vers 146 h, de 0,6 à 1,2 °C en une heure contre
+  0,2 à 0,5 °C juste avant. Le site le signale sur Prévision, Modèles et Fiabilité, mais pour 06Z et 18Z
+  seulement : les runs du 29/12 12Z et du 31/12 00Z sont touchés aussi, sans mention.
+- **Runs en double** : ECMWF du 22/12, du 25/12 (06Z et 12Z) et du 26/12 (12Z et 18Z), GEFS du 30/12
+  (12Z et 18Z) ont une T850 au village identique d'un cycle à l'autre. La révision y vaut donc 0, sans rien
+  dire de la stabilité.
+- **PE-ARPEGE** : toujours aucune partition (issue #46). La page le dit.
+- **Cycles manquants** : 42 sur 156 en 7 jours, affichés sur Fiabilité.
+
+Le site ne signale ni les runs en double, ni une fin ancienne sur un cycle 00Z ou 12Z. Streamlit non plus.
+Les jours proches ne sont pas concernés par les fins anciennes, qui commencent vers 6 jours.
+
 ## Règles techniques
 - Mêmes principes que le pilote : Python calcule avec les fonctions existantes, aucune règle
   métier en JavaScript, « — » pour une absence, export refusé plutôt que faux.
@@ -162,4 +241,4 @@ permet alors de reconnaître. La page le signale ; le pipeline n'a pas été tou
 2. **Observations**
 3. **Modèles**
 4. **Fiabilité**
-5. Contrôle de parité complet, puis décision sur la publication
+5. Contrôle de parité complet : fait le 2026-12-31. La décision de publier reste à prendre

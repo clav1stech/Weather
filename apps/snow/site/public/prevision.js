@@ -4,7 +4,7 @@ import {$, h, s, pct, signe, majuscule, instant, jourMois, depasse, age, navigue
 import {cadre} from "./graphes.js";
 import {actualiser, rendreApercu} from "./apercu.js";
 
-const SCHEMA = 2;
+const SCHEMA = 3;
 const TIRETS = {neige: "", neigeux: "", pluvieux: "2 4", mixte: "10 4", sec: "6 4", precip: "1 3"};
 const etat = {site: null, date: null, horizon: 7, edition: null, masques: new Set()};
 let bulletin = null;
@@ -110,7 +110,8 @@ function rendreRevisions() {
   $("rev").hidden = r.motif !== null;
   $("rev-vide").hidden = r.motif === null;
   $("rev-vide").textContent = r.motif || "";
-  $("rev-legende").textContent = r.motif ? majuscule(jour().long) : `${majuscule(jour().long)}, ${liste.length} éditions pour cette même journée`;
+  $("rev-legende").textContent = r.motif ? majuscule(jour().long) : `${majuscule(jour().long)}, ${liste.length} éditions pour cette même journée`
+    + (r.trous ? `, dont ${r.trous} sans donnée` : "") + (r.changements ? `, ${r.changements} avec changement de modèles` : "");
   const court = site().evenements[0].court;
   $("ecart").textContent = r.delta === null ? "" : `${majuscule(court)} ${signe(r.delta)} pts`;
   $("ecart").title = "Dernière édition comparée à la précédente";

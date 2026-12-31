@@ -65,8 +65,12 @@ export async function charger(url, schema, valide, afficher) {
   const refus = valide(d);
   if (refus) return erreur(refus);
   $("message").hidden = true;
+  document.querySelector("footer > p").append(` Version ${d.version}.`);
   afficher(d);
 }
+
+/* Suite d'un nom de run parti à un cycle où le modèle s'arrête normalement plus tôt. */
+export const queue = r => r.hors_cycle ? " (au-delà de 6 jours, sans doute la fin d’un cycle antérieur)" : "";
 
 /* Boutons d'un choix unique, conservés d'un choix à l'autre : le focus du clavier ne se perd pas. */
 export function boutons(id, options, courant, choisir) {

@@ -1,9 +1,9 @@
 // Vue d'ensemble de la page Prévision : tuiles, 48 heures, tendance à 15 jours.
 // Affichage seul : catégories, arrondis, seuils et textes viennent du JSON.
-import {$, h, s, pct, tableau, majuscule, depasse} from "./commun.js";
+import {$, h, s, pct, tableau, majuscule, liste, queue, depasse} from "./commun.js";
 import {bandesJours, cadre, chemin, colonne, echelle, poser, surRedimension} from "./graphes.js";
 
-const PHASES = {neige: "Neige", mixte: "Mixte", pluie: "Pluie", sec: "Sec"};
+const PHASES = {neige: "Neige", mixte: "Mixte", pluie: "Pluie", sec: "Sec", inconnu: "Type inconnu"};
 const cm = t => t === "—" ? t : `${t}\u00a0cm`;
 const cle = (classe, texte) => h("span", {class: `cle ${classe}`}, texte);
 let a = null;
@@ -17,7 +17,8 @@ function tuiles() {
     tuile("Prochaine neige au sommet", neige, neige.suite, neige.niveau),
     tuile("Limite pluie-neige sur 48 h", lpn, "Altitude au-dessus de laquelle il neige."),
     tuile("Changement de temps", temps, "Tendance des cinq prochains jours au village."));
-  $("runs").textContent = "Dernier run à horizon plein : " + a.runs.map(r => `${r.modele} ${r.cycle}${r.reserve ? ` (${r.reserve}, aucun run à horizon plein)` : ""}`).join(", ") + ".";
+  $("runs").textContent = "Dernier run à horizon plein : " + a.runs.map(r => `${r.modele} ${r.cycle}${r.reserve ? ` (${r.reserve}, aucun run à horizon plein)` : ""}${queue(r)}`).join(", ") + "."
+    + (a.manquants ? ` Au dernier cycle, ${a.manquants.cycle}, il manque ${liste(a.manquants.modeles)}.` : "");
 }
 
 /* ---------- 48 heures ---------- */
@@ -65,8 +66,9 @@ function h48() {
   $("h48-vide").hidden = d.motif === null;
   $("h48-vide").textContent = d.motif || "";
   if (d.motif) return;
-  $("h48-cles").replaceChildren(...["neige", "mixte", "pluie"].map(p => cle(p, PHASES[p])),
+  $("h48-cles").replaceChildren(...["neige", "mixte", "pluie", "inconnu"].filter(p => p !== "inconnu" || d.heures.some(x => x.cases.some(c => c?.phase === p))).map(p => cle(p, PHASES[p])),
     h("span", {}, `Ligne nue : temps sec. Pleine hauteur : ${d.echelle.toLocaleString("fr-FR", {maximumFractionDigits: 1})} mm d’eau par heure.`));
+  $("h48-reserves").replaceChildren(...d.reserves.map(t => h("li", {}, t)));
   $("bilan").replaceChildren(tableau(["Altitude", ...d.bilan.jours], d.bilan.lignes.map(l => [l.altitude, ...l.cases.map(majuscule)])));
   const p = d.appui;
   $("h48-appui").replaceChildren(...[

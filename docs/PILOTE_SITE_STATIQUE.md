@@ -53,6 +53,7 @@ concernés.
 
 Mesuré le 2026-12-31 sur PC, 41 fichiers de runs : 141 s, pic de 728 Mio, 17,3 Mio de JSON,
 dont 516 Kio pour Fiabilité (123 s et 620 Mio avant cette page).
+Remesuré le même jour après le contrôle de parité : 83 à 127 s selon la charge du PC, pic de 695 à 734 Mio.
 Un run pèse 505 Kio au plus, environ 75 Kio une fois compressé ; le visiteur n'en charge
 qu'un à la fois. La durée suit le nombre de runs, à raison d'environ 2 s chacun.
 
@@ -75,6 +76,14 @@ station est dite « ancienne » au-delà de `OBS_PERIMEE_H` (3 h).
    pour un workflow présent sur la branche par défaut.
 4. Actions → « Site statique neige (pilote) » → Run workflow. Sans cocher « Publier »,
    le site est seulement exporté et conservé en artefact pendant 7 jours.
+
+Après la première publication, vérifier les 4 pages en ligne et l'en-tête `noindex`.
+
+Rien ne republie tout seul : sans cron, l'alerte de 6 h finit toujours par s'afficher. Avant de
+diffuser l'adresse, ajouter un déclenchement toutes les 2 h, par exemple à la minute 5 des heures
+impaires, une demi-heure après le départ de la collecte. En CI, chaque export retélécharge les
+partitions du magasin, car le cache local n'y existe pas : la durée réelle reste à mesurer au premier
+lancement, sans publier.
 
 Le site est public, à une adresse `*.workers.dev`. Tant que le déclenchement reste manuel,
 l'alerte de 6 h apparaît normalement après chaque export. La cible est un export toutes

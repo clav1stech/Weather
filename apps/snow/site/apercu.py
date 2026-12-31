@@ -17,7 +17,8 @@ import pandas as pd
 
 from apps.snow import snow_config as SC
 from apps.snow.app.data import db
-from apps.snow.app.data.runsets import latest_complete_run_sub
+from apps.snow.app.data.runsets import (latest_complete_run_sub,
+                                        latest_refresh_status)
 from apps.snow.app.domains.neige import bulletin as B
 from apps.snow.app.domains.neige import logic
 from apps.snow.app.domains.neige import page as P
@@ -25,7 +26,8 @@ from apps.snow.app.domains.neige import weather_type as W
 from apps.snow.app.domains.neige.charts import _WEATHER_STYLE
 from apps.snow.app.domains.neige.contrat import bornes_jour
 from apps.snow.app.runtime import LOCAL_TZ
-from apps.snow.site.commun import cycle, degres, entier, iso, nombre, nul, pct
+from apps.snow.site.commun import (cycle, degres, entier, hors_cycle, iso,
+                                   nombre, nul, pct, type_connu)
 from core.ui.dates import date_fr
 
 _MAILLE_FINE = "AROME HD / ICON-D2"
@@ -78,6 +80,8 @@ def _texte_heure(r):
     """Quantités d'une heure ; la composante minoritaire reste dite dès 0,1."""
     if r.phase == "sec":
         return "sec"
+    if r.phase == "inconnu":
+        return f"{nombre(r.precip_mm)} mm d'eau, pluie ou neige"
     neige, pluie = f"neige {nombre(r.neige_cm)} cm", f"pluie {nombre(r.pluie_mm)} mm"
     if r.phase == "mixte":
         return f"{neige}, {pluie}"
@@ -86,7 +90,7 @@ def _texte_heure(r):
     return f"{principal}, {autre}" if nul(valeur) is not None and valeur >= 0.1 else principal
 
 
-def _provenance(pi, ifs):
+def _provenance(pi, ifs, maille_fine):
     """Une phrase par source, dans l'ordre de priorité, replis compris."""
     (pi_df, pi_p), (ifs_df, ifs_p) = pi, ifs
     phrases = [
@@ -95,11 +99,29 @@ def _provenance(pi, ifs):
         if pi_p.available else f"{pi_p.reason} Aucune heure ne vient d'{SC.AROME_PI_MODEL}.",
         f"{SC.AROME_IFS_MODEL} {cycle(ifs_df['run_date'].max())} : prend la suite jusqu'à "
         f"{SC.AROME_IFS_HORIZON_H} heures, pluie et neige lues directement dans le modèle."
-        if ifs_p.available else f"{ifs_p.reason} Repli sur {_MAILLE_FINE}.",
+        if ifs_p.available else ifs_p.reason + (f" Repli sur {_MAILLE_FINE}." if maille_fine else ""),
         f"{_MAILLE_FINE} (via Open-Meteo) : comble seulement les heures restantes, sans "
         "double comptage. La neige y est retenue au-dessus de la limite pluie-neige, soit "
-        f"l'iso 0° moins {W.LPN_MARGE_HD_M:.0f} m."]
+        f"l'iso 0° moins {W.LPN_MARGE_HD_M:.0f} m."
+        if maille_fine else f"{_MAILLE_FINE} : aucune donnée pour les heures restantes."]
     return [re.sub(r"(\d)\.(\d)", r"\1,\2", x) for x in phrases]
+
+
+def _reserves(d):
+    """Mises en garde sur la fenêtre affichée ; liste vide si rien à signaler."""
+    out, inconnu = [], d[d["phase"] == "inconnu"]
+    if len(inconnu):
+        eau = inconnu[inconnu["altitude_m"] == W.SITE_VILLAGE_M]["precip_mm"].sum()
+        heures = inconnu["valid_time"]
+        out.append(
+            f"Type inconnu entre {date_fr(heures.min(), '%a %d à %H h')} et "
+            f"{date_fr(heures.max(), '%a %d à %H h')} : aucun modèle ne donne l'iso 0° à ces "
+            f"heures. Leurs {nombre(eau)} mm d'eau au village, pluie ou neige, ne sont pas "
+            "comptés dans le bilan.")
+    if ((d["pluie_mm"] >= W.PRECIP_BRUIT_MM_HEURE) & (d["t2m_c"] < 0)).any():
+        out.append("« Pluie » par température négative : c'est le total du modèle moins sa neige, "
+                   "sans doute du grésil ou un mélange.")
+    return out
 
 
 def _h48(t):
@@ -109,6 +131,8 @@ def _h48(t):
     if not profil.available:
         return {"motif": profil.reason or "Maille fine indisponible."}, pd.DataFrame()
     d = profil.daily.sort_values(["valid_time", "altitude_m"])
+    connu = type_connu(d)
+    d.loc[~connu, ["phase", "pluie_mm"]] = "inconnu", float("nan")
     altitudes = sorted(d["altitude_m"].unique())
     heures = []
     for vt, g in d.groupby("valid_time"):
@@ -122,7 +146,7 @@ def _h48(t):
                 "texte": _texte_heure(r),
                 "t2m": None if nul(r.t2m_c) is None else degres(r.t2m_c)}
                 for a in altitudes]})
-    bilan = P._hd_daily_table(W.hd_daily_amounts(d))
+    bilan = P._hd_daily_table(W.hd_daily_amounts(d[connu]))
     appui = logic.hd_prochaines_48h(hd, "sommet", t) or {}
     return {
         "motif": None, "altitudes": [f"{a:,.0f} m".replace(",", " ") for a in altitudes],
@@ -137,7 +161,8 @@ def _h48(t):
         "appui": {"source": appui.get("source"),
                   "cumul": nombre(appui["cumul_cm"]) if "cumul_cm" in appui else None,
                   "iso0": entier(appui.get("iso0_min_m"))},
-        "provenance": _provenance(pi, ifs)}, W.hd_daily_reference(d)
+        "reserves": _reserves(d),
+        "provenance": _provenance(pi, ifs, (d["source"] == "Maille fine HD").any())}, W.hd_daily_reference(d[connu])
 
 
 # --------------------------------------------------------------------------- #
@@ -322,10 +347,15 @@ def construire_apercu(sig, maintenant):
     mondial = W.ensemble_daily_weather_types(village, t)
     sources = {SC.PE_AROME_MODEL: pe_arome, SC.PE_ARPEGE_MODEL: pe_arpege}
     h48, hd_ref = _h48(t)
+    runs = db.list_runs(sig)
+    manquants = latest_refresh_status(runs, sig)[2]
     return {
         "motif": None,
-        "runs": [{"modele": m, "cycle": cycle(rd), "reserve": reduits.get(m)}
+        "runs": [{"modele": m, "cycle": cycle(rd), "reserve": reduits.get(m),
+                  "hors_cycle": hors_cycle(m, rd)}
                  for m, rd in sub.groupby("model", observed=True)["run_date"].max().items()],
+        "manquants": {"cycle": cycle(runs["run_date"].iloc[0]), "modeles": manquants}
+        if manquants else None,
         "tuiles": {"neige": _tuile_neige(cumuls), "lpn": _tuile_lpn(lpn, t),
                    "temps": _tuile_temps(weather, logic.pmsl_bascule(village))},
         "h48": h48,

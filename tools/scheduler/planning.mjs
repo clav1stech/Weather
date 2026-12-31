@@ -26,3 +26,8 @@ export function ciblesPour(instantMs) {
     .filter((c) => c.minutes.includes(minute) && heure % c.pasHeures === 0)
     .map((c) => c.cible);
 }
+
+/** Contrôle du magasin à :00, minute où aucune collecte n'est prévue. */
+export function estControle(instantMs) {
+  return new Date(instantMs).getUTCMinutes() === 0;
+}

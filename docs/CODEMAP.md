@@ -129,7 +129,8 @@ restent intactes.
   prévues et exécutées par flux, lecture seule via `gh`), `sauvegarde_magasin.py`
   (copies datées du magasin, sur GitHub ou sur le PC), `scheduler/`
   (planificateur externe Cloudflare Workers : `planning.mjs` table et logique
-  pure, `declencheur.mjs` appel de `workflow_dispatch`, `worker.mjs` entrée).
+  pure, `declencheur.mjs` appel de `workflow_dispatch`, `fraicheur.mjs` alerte
+  sur l'âge des flux du magasin, `worker.mjs` entrée).
 - `magasin_partitions.py` — remplacement sûr des partitions du magasin, importé par les
   5 pipelines racine ; copie identique dans `core/store/` pour la neige
   (`docs/DESIGN_remplacement_partitions.md`).

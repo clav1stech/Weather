@@ -13,4 +13,4 @@ crons = ["*/5 * * * *"]
 [observability]
 enabled = true
 
-# Le jeton GitHub n'est JAMAIS ici : `wrangler secret put GITHUB_TOKEN`.
+# GITHUB_TOKEN et ALERTE_URL ne sont JAMAIS ici : `wrangler secret put <NOM>`.

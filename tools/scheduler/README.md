@@ -75,6 +75,22 @@ npx wrangler secret put GITHUB_TOKEN        # coller le jeton à l'invite
 Les passages situés entre le déploiement et l'ajout du secret échouent, sans conséquence.
 Un changement de cron met jusqu'à 15 minutes à se propager.
 
+### Alerte de fraîcheur (secret `ALERTE_URL`)
+
+À chaque heure pile, le worker lit l'âge des flux du magasin (`fraicheur.mjs`, seuils
+`AGE_MAX_H`) et envoie le bilan à [Healthchecks.io](https://healthchecks.io), qui
+prévient par e-mail :
+
+- **flux en retard ou absent** : alerte immédiate, avec la liste des flux ;
+- **aucun signal** (worker arrêté, jeton expiré, GitHub injoignable) : alerte après la
+  période et la marge.
+
+Créer un check `weather-magasin` : période **1 heure**, marge (*grace*) **2 heures**.
+Copier son adresse de ping (`https://hc-ping.com/…`, sans `/` final) dans Cloudflare →
+`weather-scheduler` → Settings → Variables and Secrets, secret `ALERTE_URL`. Qui a cette
+adresse peut fausser l'alerte : ne pas la versionner. Sans ce secret, seul le contrôle
+échoue, les collectes continuent. PE-ARPEGE n'est pas surveillé (issue #46).
+
 ## 4. Vérifier
 
 - Cloudflare → Workers & Pages → `weather-scheduler` → Settings → Trigger Events →

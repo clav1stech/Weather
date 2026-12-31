@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
 import { declencher } from "./declencheur.mjs";
-import { PLANNING, ciblesPour } from "./planning.mjs";
+import { AGE_MAX_H, retards, surveiller } from "./fraicheur.mjs";
+import { PLANNING, ciblesPour, estControle } from "./planning.mjs";
 import worker from "./worker.mjs";
 
 const JETON = "jeton-ultra-secret";
@@ -121,7 +122,7 @@ test("le worker suit scheduledTime, pas l'horloge", async (t) => {
   globalThis.fetch = appel;
   await worker.scheduled({ scheduledTime: JOUR + 20 * MINUTE }, { GITHUB_TOKEN: JETON });
   assert.equal(JSON.parse(appels[0].options.body).inputs.target, "obs");
-  await worker.scheduled({ scheduledTime: JOUR }, {});
+  await worker.scheduled({ scheduledTime: JOUR + 65 * MINUTE }, {});
   assert.equal(appels.length, 1);
 });
 
@@ -139,4 +140,80 @@ test("aucune entrée HTTP", () => {
   assert.match(config, /^workers_dev = false$/m);
   assert.match(config, /^preview_urls = false$/m);
   assert.doesNotMatch(config, /^routes?\b/m);
+});
+
+const URL_ALERTE = "https://hc.invalid/identifiant-secret";
+const HEURE = 60 * MINUTE;
+
+function magasin(ageH, sauf = {}) {
+  return Object.keys(AGE_MAX_H).map((flux) => ({
+    name: `${flux}_2026-12.parquet`, state: "uploaded",
+    updated_at: new Date(JOUR - (sauf[flux] ?? ageH) * HEURE).toISOString(),
+  }));
+}
+
+function reseau(assets, { lecture = 200, envoi = 200 } = {}) {
+  const appels = [];
+  const appel = async (url, options) => {
+    appels.push({ url, options });
+    const code = url.startsWith("https://api.github.com/") ? lecture : envoi;
+    if (code === "reseau") throw new TypeError(`coupure ${url} ${JETON}`);
+    return { ok: code === 200, status: code, json: async () => ({ assets }) };
+  };
+  return { appels, appel };
+}
+
+test("contrôle toutes les heures, jamais sur une minute de collecte", () => {
+  const instants = Array.from({ length: 288 }, (_, i) => JOUR + i * 5 * MINUTE).filter(estControle);
+  assert.equal(instants.length, 24);
+  assert.ok(instants.every((t) => ciblesPour(t).length === 0));
+});
+
+test("retards : seuil par flux, flux absent, noms voisins et remplacement en cours", () => {
+  assert.deepEqual(retards(magasin(5), JOUR), []);
+  assert.deepEqual(retards(magasin(1, { db_megeve: 25 }), JOUR),
+    ["db_megeve : 25 h sans écriture (max 24 h)"]);
+  // db_megeve_hd, à jour, ne doit pas masquer l'absence de db_megeve.
+  const sansEnsemble = magasin(1).filter((a) => !a.name.startsWith("db_megeve_2026"));
+  assert.deepEqual(retards(sansEnsemble, JOUR), ["db_megeve : aucune partition"]);
+  const remplacement = magasin(1).map((a) => ({ ...a, name: `${a.name}.ancien` }));
+  assert.deepEqual(retards(remplacement, JOUR), []);
+  const coupes = magasin(1).map((a) => ({ ...a, state: "starter" }));
+  assert.equal(retards(coupes, JOUR).length, Object.keys(AGE_MAX_H).length);
+});
+
+test("à jour : signal simple ; en retard : /fail avec le détail", async () => {
+  const sain = reseau(magasin(1));
+  await surveiller(JETON, URL_ALERTE, JOUR, sain);
+  assert.equal(sain.appels[1].url, URL_ALERTE);
+  assert.ok(!JSON.stringify(sain.appels[1]).includes(JETON));
+
+  const retard = reseau(magasin(1, { db_obs_alpes: 9 }));
+  await surveiller(JETON, URL_ALERTE, JOUR, retard);
+  assert.equal(retard.appels[1].url, `${URL_ALERTE}/fail`);
+  assert.match(retard.appels[1].options.body, /db_obs_alpes : 9 h/);
+});
+
+test("magasin illisible : aucun signal envoyé, aucun secret dans l'erreur", async () => {
+  for (const lecture of [401, 503, "reseau"]) {
+    const { appels, appel } = reseau([], { lecture });
+    await assert.rejects(surveiller(JETON, URL_ALERTE, JOUR, { appel }), (e) => {
+      assert.ok(!e.message.includes(JETON));
+      return true;
+    });
+    assert.equal(appels.length, 1);
+  }
+  const { appel } = reseau(magasin(1), { envoi: "reseau" });
+  await assert.rejects(surveiller(JETON, URL_ALERTE, JOUR, { appel }),
+    (e) => !e.message.includes("identifiant-secret"));
+});
+
+test("sans ALERTE_URL le contrôle échoue, les collectes continuent", async (t) => {
+  t.mock.method(console, "log", () => {});
+  const { appels, appel } = reponses(204);
+  globalThis.fetch = appel;
+  await assert.rejects(
+    worker.scheduled({ scheduledTime: JOUR }, { GITHUB_TOKEN: JETON }), /ALERTE_URL absent/);
+  await worker.scheduled({ scheduledTime: JOUR + 20 * MINUTE }, { GITHUB_TOKEN: JETON });
+  assert.equal(appels.length, 1);
 });

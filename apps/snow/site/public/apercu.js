@@ -9,6 +9,8 @@ const cle = (classe, texte) => h("span", {class: `cle ${classe}`}, texte);
 let a = null;
 
 /* ---------- L'essentiel ---------- */
+const manque = ({modeles, perime_le: fin}) => depasse(fin) ? `il manque ${liste(modeles)}`
+  : `${liste(modeles)} ${modeles.length > 1 ? "ne sont pas encore reçus" : "n’est pas encore reçu"}`;
 function tuiles() {
   const {neige, lpn, temps} = a.tuiles;
   const tuile = (titre, t, note, niveau) => h("div", {class: "tuile", "data-niveau": niveau},
@@ -18,7 +20,7 @@ function tuiles() {
     tuile("Limite pluie-neige sur 48 h", lpn, "Altitude au-dessus de laquelle il neige."),
     tuile("Changement de temps", temps, "Tendance des cinq prochains jours au village."));
   $("runs").textContent = "Dernier run à horizon plein : " + a.runs.map(r => `${r.modele} ${r.cycle}${r.reserve ? ` (${r.reserve}, aucun run à horizon plein)` : ""}${queue(r)}`).join(", ") + "."
-    + (a.manquants ? ` Au dernier cycle, ${a.manquants.cycle}, il manque ${liste(a.manquants.modeles)}.` : "");
+    + (a.manquants ? ` Au dernier cycle, ${a.manquants.cycle}, ${manque(a.manquants)}.` : "");
 }
 
 /* ---------- 48 heures ---------- */

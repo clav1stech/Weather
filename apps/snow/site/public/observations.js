@@ -1,6 +1,6 @@
 // Page Observations. Affichage seul : valeurs, arrondis et signaux viennent du JSON
 // (apps/snow/site/observations.py). Seule l'horloge est évaluée ici.
-import {$, h, s, tableau, majuscule, instant, depasse, age, naviguer, charger} from "./commun.js";
+import {$, h, s, tableau, majuscule, instant, depasse, enSommeil, age, naviguer, charger} from "./commun.js";
 import {axeHeures, cadre, courbes, echelle, poser, surRedimension} from "./graphes.js";
 
 const SCHEMA = 1;
@@ -41,7 +41,7 @@ function etats() {
   $("age-export").className = vieux ? "vieux" : "";
   $("age-releve").textContent = `${age(d.derniere)} (${instant(d.derniere)})`;
   $("age-releve").className = muettes ? "vieux" : "";
-  const texte = [vieux && `Cette page n’a pas été mise à jour depuis plus de ${d.alerte_h} heures.`,
+  const texte = enSommeil(d) ?? [vieux && `Cette page n’a pas été mise à jour depuis plus de ${d.alerte_h} heures.`,
     muettes && `Toutes les mesures ont plus de ${d.perimee_h} heures : elles ne décrivent plus le temps actuel.`].filter(Boolean).join(" ");
   // Réécrire un texte identique ferait répéter l'alerte par les lecteurs d'écran.
   if ($("alerte").textContent !== texte) $("alerte").textContent = texte;

@@ -20,9 +20,11 @@ restent actifs en secours : un doublon attend son tour (un groupe `concurrency` 
 | `vintages` | :50 | toutes | 24 |
 | `obs6m` | :10 :25 :40 :55 | toutes | 96 |
 | `sauvegarde` | :05 | 0, 6, 12, 18 | 4 |
+| `site-neige` | :05 | impaires, de novembre à avril | 12 |
 
-La table est dans `planning.mjs`. Toute modification se reporte dans les crons de
-`run_forecast.yml` : un test vérifie que les deux concordent. `legacy`, `both` et `all`
+`site-neige` lance `site_neige.yml` avec publication ; toutes les autres cibles lancent
+`run_forecast.yml`. La table est dans `planning.mjs`. Toute modification se reporte dans les
+crons du workflow concerné : un test vérifie que les deux concordent. `legacy`, `both` et `all`
 n'y figurent jamais, le scrape legacy restant manuel.
 
 Limites de l'offre gratuite utilisées ici : 5 crons par compte (un seul consommé),
@@ -74,6 +76,9 @@ npx wrangler secret put GITHUB_TOKEN        # coller le jeton à l'invite
 
 Les passages situés entre le déploiement et l'ajout du secret échouent, sans conséquence.
 Un changement de cron met jusqu'à 15 minutes à se propager.
+
+Après une modification de `planning.mjs`, relancer seulement `npx wrangler deploy` : les
+secrets sont conservés. Fusionner d'abord sur `main` le workflow visé.
 
 ### Alerte de fraîcheur (secret `ALERTE_URL`)
 

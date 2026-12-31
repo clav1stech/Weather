@@ -1,9 +1,14 @@
 name: Site statique neige (pilote)
 
-# Déclenchement manuel seul. Lecture seule du magasin de données : aucun commit,
-# aucun parquet, aucune collecte. Un export refusé arrête le job avant la
-# publication, le site en ligne garde alors sa version précédente.
+# Lecture seule du magasin de données : aucun commit, aucun parquet, aucune
+# collecte. Un export refusé arrête le job avant la publication, le site en ligne
+# garde alors sa version précédente.
 on:
+  schedule:
+    # Toutes les 2 h en saison, 30 min après le départ de la collecte neige. Secours
+    # du planificateur externe : même cadence dans tools/scheduler/planning.mjs, mêmes
+    # mois dans apps/snow/site/commun.py (tests de concordance).
+    - cron: '5 1-23/2 * 1-4,11,12 *'
   workflow_dispatch:
     inputs:
       publier:
@@ -14,6 +19,7 @@ on:
 permissions:
   contents: read
 
+# Un doublon cron + planificateur attend son tour, puis republie des données plus fraîches.
 concurrency:
   group: site-neige
   cancel-in-progress: false
@@ -51,7 +57,8 @@ jobs:
           retention-days: 7
 
       - name: Publier sur Cloudflare
-        if: inputs.publier
+        # `inputs` est vide sur un cron, qui publie toujours.
+        if: inputs.publier || github.event_name == 'schedule'
         working-directory: apps/snow/site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

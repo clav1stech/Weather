@@ -7,7 +7,10 @@ Exécutable sans pytest : `python tests/test_snow_site_statique.py`."""
 
 import json
 import os
+import pathlib
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -24,10 +27,11 @@ from apps.snow.app.domains.neige import contrat as K  # noqa: E402
 from apps.snow.app.domains.neige import logic  # noqa: E402
 from apps.snow.app.domains.neige import revisions as R  # noqa: E402
 from apps.snow.app.domains.neige.page import profil_maille_fine  # noqa: E402
-from apps.snow.app.data.runsets import latest_complete_run_sub  # noqa: E402
+from apps.snow.app.data.runsets import latest_complete_run_sub, latest_refresh_status  # noqa: E402
 from apps.snow.app.domains.neige import weather_type as W  # noqa: E402
 from apps.snow.app.domains.observations import logic as OL  # noqa: E402
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
+from apps.snow.site import commun  # noqa: E402
 from apps.snow.site.commun import type_connu  # noqa: E402
 from apps.snow.site import apercu as A  # noqa: E402
 from apps.snow.site import export_json as X  # noqa: E402
@@ -159,6 +163,8 @@ def test_apercu_egal_aux_fonctions_de_la_vue_d_ensemble():
         n = jours[f"{r.date:%Y-%m-%d}"]["neige"]
         assert (n["attendu"], n["p90"]) == (round(r.attendu, 2), round(r.P90, 2))
         assert n["affiche"] == (r.date in affiches)
+    absents = latest_refresh_status(db.list_runs(db.db_signature()), db.db_signature())[2]
+    assert (a["manquants"] or {}).get("modeles", []) == absents
     lpn = logic.lpn_series(village)
     assert a["tendance"]["lpn"]["mediane"] == [max(0, int(f"{v:.0f}")) for v in lpn["lpn"]]
     assert a["tendance"]["contexte"] == logic.contexte_synoptique(village, t)
@@ -205,6 +211,61 @@ def test_etats_et_peremption():
     assert pd.Timestamp(ens["perime_le"]) - pd.Timestamp(ens["plus_ancienne"]) == \
         pd.Timedelta(hours=db.SC.PEREMPTION_ENS_H)
     assert pd.Timestamp(x["perime_le"]) - pd.Timestamp(x["genere_le"]) == pd.Timedelta(hours=6)
+
+
+def test_sommeil_entre_deux_saisons():
+    def dates(t):
+        x = commun.sommeil(pd.Timestamp(t, tz="UTC"))
+        assert x["reprise"] == "1er novembre"
+        return x["debut"][:16], x["fin"][:16]
+    ete_2027 = "2027-05-01T00:00", "2027-11-01T06:00"
+    # Début de saison, dernier export d'avril, export manuel en été, veille de la reprise.
+    for t in ("2026-11-01 01:05", "2026-12-31 19:00", "2027-04-30 23:05",
+              "2027-05-01 01:00", "2027-07-14 12:00", "2027-10-31 23:59"):
+        assert dates(t) == ete_2027, t
+    assert dates("2027-11-01 01:05")[0] == "2028-05-01T00:00"
+    assert _export()[0]["sommeil"]["reprise"] == "1er novembre", "présent dans l'en-tête des pages"
+
+
+def test_sommeil_aux_memes_mois_que_le_cron():
+    with open(os.path.join(_ROOT, ".github/workflows/site_neige.yml"), encoding="utf-8") as f:
+        mois = re.search(r"- cron: '\S+ \S+ \S+ (\S+) \S+'", f.read())[1]
+    lus = set()
+    for p in mois.split(","):
+        a, _, b = p.partition("-")
+        lus |= set(range(int(a), int(b or a) + 1))
+    assert lus == {*range(commun.MOIS_REPRISE, 13), *range(1, commun.MOIS_SOMMEIL)}
+
+
+def test_bandeau_et_modeles_attendus_dans_le_navigateur():
+    """Fonctions des pages exécutées par Node, à une heure figée."""
+    if shutil.which("node") is None:
+        return
+    script = re.search(r"const manque = .*?;\n", _public("apercu.js"), re.S)[0]
+    code = f"""
+const {{enSommeil, depasse, liste}} = await import(process.argv[1]);
+{script}
+const d = {json.dumps({"sommeil": commun.sommeil(pd.Timestamp("2027-04-30 23:05", tz="UTC"))})};
+const a = t => {{ Date.now = () => Date.parse(t); }};
+const out = [];
+for (const t of ["2027-04-30T23:59Z", "2027-07-01T00:00Z", "2027-11-01T05:00Z", "2027-11-01T07:00Z"]) {{ a(t); out.push(enSommeil(d)); }}
+const m = {{modeles: ["ECMWF", "AIFS"], perime_le: "2027-01-01T06:00:00+00:00"}};
+a("2027-01-01T05:00Z"); out.push(manque(m), manque({{...m, modeles: ["AIFS"]}}));
+a("2027-01-01T07:00Z"); out.push(manque(m));
+console.log(JSON.stringify(out));"""
+    # Copie en .mjs : hors d'une page, Node prendrait commun.js pour du CommonJS.
+    with tempfile.TemporaryDirectory() as t:
+        module = os.path.join(t, "commun.mjs")
+        with open(module, "w", encoding="utf-8") as f:
+            f.write(_public("commun.js"))
+        res = subprocess.run(["node", "--input-type=module", "-e", code, pathlib.Path(module).as_uri()],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert res.returncode == 0, res.stderr
+    avant, ete, reprise, apres, attendus, attendu, absents = json.loads(res.stdout)
+    assert avant is None and apres is None
+    assert ete == reprise and ete.startswith("Site en sommeil jusqu’au 1er novembre")
+    assert attendus == "ECMWF et AIFS ne sont pas encore reçus"
+    assert attendu == "AIFS n’est pas encore reçu" and absents == "il manque ECMWF et AIFS"
 
 
 def test_publication_de_toutes_les_pages_ou_aucune():

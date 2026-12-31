@@ -24,7 +24,7 @@ from apps.snow.app.domains.neige import logic
 from apps.snow.app.domains.neige import page as P
 from apps.snow.app.domains.neige import weather_type as W
 from apps.snow.app.domains.neige.charts import _WEATHER_STYLE
-from apps.snow.app.domains.neige.contrat import bornes_jour
+from apps.snow.app.domains.neige.contrat import _paris, bornes_jour
 from apps.snow.app.runtime import LOCAL_TZ
 from apps.snow.site.commun import (cycle, degres, entier, hors_cycle, iso,
                                    nombre, nul, pct, type_connu)
@@ -354,7 +354,10 @@ def construire_apercu(sig, maintenant):
         "runs": [{"modele": m, "cycle": cycle(rd), "reserve": reduits.get(m),
                   "hors_cycle": hors_cycle(m, rd)}
                  for m, rd in sub.groupby("model", observed=True)["run_date"].max().items()],
-        "manquants": {"cycle": cycle(runs["run_date"].iloc[0]), "modeles": manquants}
+        # Aucun run plus récent n'est arrivé : simple attente, tant que le cycle est frais.
+        "manquants": {"cycle": cycle(runs["run_date"].iloc[0]), "modeles": manquants,
+                      "perime_le": (_paris(runs["run_date"].iloc[0])
+                                    + pd.Timedelta(hours=SC.PEREMPTION_ENS_H)).isoformat()}
         if manquants else None,
         "tuiles": {"neige": _tuile_neige(cumuls), "lpn": _tuile_lpn(lpn, t),
                    "temps": _tuile_temps(weather, logic.pmsl_bascule(village))},

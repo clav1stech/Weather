@@ -104,10 +104,19 @@ svg .tic{stroke:var(--trait)}svg .minuit{stroke:var(--discret);stroke-width:1}sv
 .station dl{margin:10px 0 8px;font-size:13.5px}.station dl div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid var(--trait)}.station dt{color:var(--discret)}.station dd{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}.station small{font-weight:400;color:var(--discret)}
 .station.vieille .gros,.station.vieille dd{color:var(--discret)}.ancienne{color:var(--alerte-trait);font-size:13px;font-weight:600}
 .trait svg{width:26px;height:8px;margin-right:6px}
+.reglages{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:14px}.reglages label{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
+select,.bouton{font:inherit;font-size:13px;color:inherit;background:var(--panneau);border:1px solid var(--trait);border-radius:8px;padding:8px 10px;min-width:0;max-width:100%}.bouton:hover,select:hover{border-color:var(--neige)}
+/* Éventail : une teinte, plus dense vers la médiane. */
+svg .eventail{fill:var(--c,var(--f-neige));opacity:.13}svg .eventail.b2{opacity:.22}svg .eventail.b3{opacity:.36}
+.cle.b1::before,.cle.b2::before,.cle.b3::before{background:var(--f-neige);opacity:.22}.cle.b2::before{opacity:.45}.cle.b3::before{opacity:.8}.cle.avant::before{background:var(--discret);opacity:.3}
+.bulle .b1,.bulle .b2,.bulle .b3{--f:var(--f-neige)}
+svg .passe{fill:var(--discret);opacity:.14}svg .rupture{stroke:var(--discret);stroke-width:1}
+svg .boite{fill:var(--f-neige);opacity:.35}svg .membre{fill:var(--neige);opacity:.75}svg .mediane{stroke:var(--texte);stroke-width:2.5}
+.trace.basse{height:140px}.frise{min-width:480px}.frise small{display:block;font-weight:400}.frise td,.frise tbody th{white-space:normal}#table tbody th{position:sticky;left:0;background:var(--panneau)}#table thead th{z-index:1}
 footer{margin-top:14px;align-items:flex-start}footer details{flex:1 1 300px;min-width:0}
 @media(max-width:900px){.une-tete,.duo{grid-template-columns:minmax(0,1fr)}.duo{gap:0}
 .jours{grid-template-columns:repeat(var(--n),minmax(76px,1fr));overflow-x:auto;padding:4px;margin-inline:-4px}}
 @media(max-width:760px){.tuiles,.tuiles.deux,.stations{grid-template-columns:minmax(0,1fr);gap:8px}.tuile{padding:12px 14px}}
 @media(max-width:530px){main{padding:14px 13px 30px}.panneau{padding:14px}.une{padding:0}.une-tete,.une-pied{padding:14px}
 .chiffres{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:12px 8px}.autres li{grid-template-columns:1fr auto}.autres li span:last-child{grid-column:1/-1}
-.choix button{min-height:40px}.legende button{min-height:32px}.station dl{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}}
+.choix button,select,.bouton{min-height:40px}.reglages label{flex:1 1 100%}.reglages select{flex:1}.legende button{min-height:32px}.station dl{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}}

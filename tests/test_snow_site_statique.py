@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Export JSON du site statique neige (apps/snow/site/export_json.py) : mêmes
-valeurs que le contrat, le bulletin et la page Observations, None ≠ 0, états conservés, export valide
+valeurs que le contrat, le bulletin et les pages Observations et Modèles, None ≠ 0, états conservés, export valide
 jamais écrasé par un échec. Lit les parquets gelés du dépôt, à une heure figée.
 Exécutable sans pytest : `python tests/test_snow_site_statique.py`."""
 
@@ -29,7 +29,11 @@ from apps.snow.app.domains.observations import logic as OL  # noqa: E402
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site import apercu as A  # noqa: E402
 from apps.snow.site import export_json as X  # noqa: E402
+from apps.snow.site import modeles as XM  # noqa: E402
 from apps.snow.site import observations as XO  # noqa: E402
+from apps.snow.app.data import runsets as RS  # noqa: E402
+from apps.snow.app.pages import explore as E  # noqa: E402
+from apps.snow.app.pages import meteofrance as MF  # noqa: E402
 
 _CACHE = {}
 
@@ -213,6 +217,168 @@ def test_publication_de_toutes_les_pages_ou_aucune():
         assert lus(d) == avant
 
 
+def test_runs_sortis_supprimes_sans_perdre_la_garantie():
+    def noms(d):
+        return sorted(os.listdir(os.path.join(d, "runs")))
+    vieux, neuf = "runs/2026010100.json", "runs/2026010106.json"
+    vrai = os.remove
+    with tempfile.TemporaryDirectory() as d:
+        X.ecrire({vieux: b'{"v":1}', "runs/frais.json": b"{}", "a.json": {"v": 1}}, d)
+        with open(os.path.join(d, "runs", "notes.json"), "w") as f:
+            f.write("à moi")
+
+        def bloque(chemin):
+            if chemin.endswith("2026010100.json"):
+                raise PermissionError("fichier ouvert ailleurs")
+            vrai(chemin)
+        os.remove = bloque
+        try:
+            X.ecrire({neuf: b"{}", "a.json": {"v": 2}}, d)
+            raise AssertionError("l'échec doit remonter")
+        except PermissionError:
+            pass
+        finally:
+            os.remove = vrai
+        assert noms(d) == ["2026010100.json", "frais.json", "notes.json"]
+        assert json.load(open(os.path.join(d, "a.json"))) == {"v": 1}
+        X.ecrire({"a.json": {"v": 3}}, d)
+        assert "2026010100.json" in noms(d), "une publication sans run n'en supprime aucun"
+        X.ecrire({neuf: b"{}", "a.json": {"v": 3}}, d)
+        # Seuls les fichiers nommés par cycle partent ; le reste n'appartient pas à l'export.
+        assert noms(d) == ["2026010106.json", "frais.json", "notes.json"]
+
+
+def _modeles():
+    if "m" not in _CACHE:
+        _, heure = _export()
+        pages = XM.construire_modeles(heure.tz_convert("UTC"))
+        _CACHE["m"] = {n: json.loads(p if isinstance(p, bytes) else X.serialiser(p))
+                       for n, p in pages.items()}, heure
+    return _CACHE["m"]
+
+
+def _egales(lues, attendues, decimales, quoi):
+    """Liste du JSON contre série pandas alignée : mêmes trous, même arrondi."""
+    assert len(lues) == len(attendues), quoi
+    for a, b in zip(lues, attendues):
+        assert (a is None) == bool(pd.isna(b)), quoi
+        # La table de Streamlit est elle-même arrondie au centième.
+        assert a is None or abs(a - b) <= 0.5 * 10 ** -decimales + 0.0051, (quoi, a, b)
+
+
+def _run_egal_a_la_table(x, sub, sig):
+    """Fichier d'un run contre la table d'export de la page Explorer un run."""
+    avant = RS.previous_runs_sub(sig, sub)
+    heures = [pd.Timestamp(h).tz_localize(None) for h in x["heures"]]
+    vus = 0
+    for site, variables in E._VARS.items():
+        ici = sub[sub["site"] == site]
+        prec = avant[avant["site"] == site] if not avant.empty else avant
+        for var, *_ in variables:
+            q = x["sites"][site][var]
+            assert (q is None) == (not ici[var].notna().any())
+            if q is None:
+                continue
+            table = E._export_table(ici, prec, var).set_index("valid_time").reindex(heures)
+            dec = XM._DECIMALES[var]
+            for cle, col, n in (("mediane", "Médiane", dec), ("p10", "P10", dec), ("p90", "P90", dec),
+                                ("dispersion", "Spread", dec), ("membres", "n_membres", 0),
+                                ("nb_modeles", "n_models", 0)):
+                _egales(q[cle], table[col], n, (site, var, cle))
+            for m in db.SC.ENS_LABELS:
+                assert (m in q["modeles"]) == (f"{m} médiane" in table)
+                for cle, col, n in (("mediane", "médiane", dec), ("controle", "contrôle", dec),
+                                    ("membres", "n", 0), ("ecart", "Δ vs run préc.", dec)):
+                    lu = q["modeles"].get(m, {}).get(cle)
+                    assert (lu is not None) == (f"{m} {col}" in table), (m, cle)
+                    if lu is not None:
+                        _egales(lu, table[f"{m} {col}"], n, (site, var, m, cle))
+                        vus += 1
+    return vus
+
+
+def test_modeles_runs_egaux_a_explorer_un_run():
+    pages, _ = _modeles()
+    sig, index = db.db_signature(), pages["modeles.json"]
+    runs = db.list_runs(sig)
+    assert [c["nom"] for c in index["cycles"]] == runs["label"].tolist()
+    assert {c["fichier"] for c in index["cycles"] + index["choix"]} == set(pages) - {"modeles.json"}
+    sous = [("runs/frais.json", RS.latest_run_sub(sig)),
+            ("runs/plein.json", RS.latest_complete_run_sub(sig)[0])]
+    # Le plus ancien (sans précédent), un du milieu et le plus récent.
+    sous += [(index["cycles"][i]["fichier"], db.run_slice(sig, runs["run_date"].iloc[i]))
+             for i in sorted({0, len(runs) // 2, len(runs) - 1})]
+    assert sum(_run_egal_a_la_table(pages[nom], sub, sig) for nom, sub in sous) > 50
+
+
+def test_modeles_maille_fine_egale_a_la_page():
+    pages, _ = _modeles()
+    mf, sig = pages["modeles.json"]["maille_fine"], db.mf_local_signature()
+    # Un instant couvert par chaque run : celui du jeu gelé peut déjà être passé.
+    vus = 0
+    for m in XM._MF_DETERMINISTES:
+        det = db.latest_mf_local_deterministic(sig, m)
+        if det.empty:
+            continue
+        avant = pd.Timestamp(det["run_date"].max())
+        x = XM._deterministe(sig, m, avant)
+        for site, p in x["sites"].items():
+            s = MF._deterministic_series(det, site, avant)
+            assert [pd.Timestamp(h).tz_localize(None) for h in p["heures"]] == list(s["valid_time"])
+            for cle, col in (("pluie", "pluie_mm"), ("neige", "neige_mm"), ("t2m", "t2m_c")):
+                _egales(p[cle], s[col], 1, (m, site, cle))
+            vus += 1
+    assert vus or all(m["motif"] for m in mf["deterministes"])
+    for e, membres in zip(mf["ensembles"], (db.latest_mf_local_members(sig),
+                          db.latest_mf_regional_members(db.mf_regional_signature()))):
+        assert (e["motif"] is None) == bool(e["sites"])
+        for site, fenetres in e["sites"].items():
+            dist = MF._member_windows(membres, site)
+            table = MF._exceedance_table(dist)
+            assert [[f["nom"], *f["probas"], f["membres"]] for f in fenetres] == table.values.tolist()
+            for f in fenetres:
+                assert pd.Timestamp(f["fin"]) - pd.Timestamp(f["debut"]) == pd.Timedelta(hours=24)
+                assert f["valeurs"] == sorted(round(v, 1) for v in
+                                              dist.loc[dist["window"] == f["nom"], "neige_cm"].dropna())
+
+
+def _membres_fictifs(run_date, modeles, heures, valeur):
+    """Lignes membres au village, deux membres par modèle."""
+    vide = {c: float("nan") for c in db.SC.ENS_VAR_COLS}
+    return pd.DataFrame([{**vide, "run_date": pd.Timestamp(run_date), "model": m, "member": k,
+                          "site": "village", "valid_time": pd.Timestamp(h), "t850": valeur(i) + k}
+                         for m, n in modeles.items() for k in (0, 1) for i, h in enumerate(heures[:n])])
+
+
+def test_modeles_absences_ruptures_et_ecarts():
+    h = pd.date_range("2027-01-10 01:00", periods=6, freq="h")
+    historique = {}
+    XM._run(_membres_fictifs("2027-01-10 01:00", {"GEFS": 4}, h, float), historique)
+    x = XM._run(_membres_fictifs("2027-01-10 07:00", {"ECMWF": 3, "GEFS": 6}, h, lambda i: i + 2.0),
+                historique, cycle_unique=pd.Timestamp("2027-01-10 07:00"))
+    assert x["sites"]["village"]["t850"]["ruptures"] == [], "avant le départ, rien à signaler"
+    x = XM._run(_membres_fictifs("2027-01-10 01:00", {"ECMWF": 3, "GEFS": 6}, h, lambda i: i + 2.0),
+                {"GEFS": {pd.Timestamp("2027-01-09 19:00"): historique["GEFS"][pd.Timestamp("2027-01-10 01:00")]}},
+                cycle_unique=pd.Timestamp("2027-01-10 07:00"))
+    q = x["sites"]["village"]["t850"]
+    assert x["sites"]["village"]["iso0"] is None, "variable absente, jamais zéro"
+    assert q["modeles"]["ECMWF"]["mediane"] == [2.5, 3.5, 4.5, None, None, None]
+    assert q["modeles"]["ECMWF"]["ecart"] is None
+    assert q["modeles"]["GEFS"]["ecart"] == [2.0] * 4 + [None] * 2
+    assert q["ruptures"] == [{"i": 3, "modeles": ["GEFS"]}]
+    assert [(a["modele"], "pas attendu" in a["motif"]) for a in x["absents"]] == [("AIFS", False)]
+    assert "pas attendu" in XM._absent("ECMWF", pd.Timestamp("2027-01-10 07:00"))["motif"]
+    assert x["depart"] == 0
+
+
+def test_modeles_changement_d_heure():
+    # 31 octobre 2027 : 02:00 existe deux fois à Paris, les deux heures restent distinctes.
+    h = ["2027-10-31 01:00", "2027-10-31 02:00", "2027-10-31 02:00", "2027-10-31 03:00"]
+    x = XM._run(_membres_fictifs("2027-10-30 20:00", {"GEFS": 4}, h, float), {})
+    assert x["sites"]["village"]["t850"]["mediane"] == [0.5, 1.5, 2.5, 3.5]
+    assert [t[11:13] + t[-6:] for t in x["heures"]][1:3] == ["02+02:00", "02+01:00"]
+
+
 def _observations():
     if "o" not in _CACHE:
         dernier = pd.read_parquet(db.SC.DB_OBS_PATH, columns=["valid_time"])["valid_time"].max()
@@ -319,6 +485,7 @@ def test_refus_sans_donnee_ou_magasin_illisible():
     try:
         assert "git gelée" in _refuse(_export()[1])
         assert "observations" in _refuse(_observations()[1], XO.construire_observations)
+        assert "ensemble" in _refuse(_export()[1], XM.construire_modeles)
     finally:
         store.store_active, store.get_store = actif, magasin
 
@@ -329,19 +496,21 @@ def _public(nom):
 
 
 def test_schema_identique_dans_les_pages():
-    for script, schema in (("prevision.js", X.SCHEMA), ("observations.js", XO.SCHEMA)):
+    for script, schema in (("prevision.js", X.SCHEMA), ("observations.js", XO.SCHEMA),
+                           ("modeles.js", XM.SCHEMA)):
         assert int(re.search(r"const SCHEMA = (\d+);", _public(script))[1]) == schema
 
 
 def test_pages_et_scripts_coherents():
     """Tout identifiant visé par un script existe, et toute page annoncée aussi."""
     for page, scripts in (("index.html", ("apercu.js", "prevision.js")),
-                          ("observations.html", ("observations.js",))):
+                          ("observations.html", ("observations.js",)),
+                          ("modeles.html", ("modeles.js",))):
         ids = set(re.findall(r'id="([\w-]+)"', _public(page)))
         vises = set(re.findall(r'\$\("([\w-]+)"\)', "".join(map(_public, (*scripts, "commun.js")))))
         assert vises and not vises - ids, (page, vises - ids)
     annoncees = re.findall(r'href: "([^"]+)", prete: true', _public("commun.js"))
-    assert "observations.html" in annoncees
+    assert {"observations.html", "modeles.html"} <= set(annoncees)
     for href in annoncees:
         assert _public("index.html" if href == "./" else href), href
 

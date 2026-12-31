@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Mise en forme partagée par les exports JSON du site statique neige."""
 
+import json
+
 import pandas as pd
 
 from apps.snow.app.domains.neige.contrat import _paris
@@ -12,6 +14,12 @@ ALERTE_EXPORT_H = 6
 
 class ExportRefuse(RuntimeError):
     """Données insuffisantes : l'export en place est conservé."""
+
+
+def serialiser(page):
+    """Page → octets JSON ; NaN interdit."""
+    return json.dumps(page, ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
 
 
 def entete(schema, maintenant):
@@ -51,6 +59,14 @@ def degres(x):
 
 def iso(ts):
     return None if nul(ts) is None else _paris(ts).isoformat()
+
+
+def utc(df, cles):
+    """`valid_time` (heure de Paris naïve) → UTC. Au passage à l'heure d'hiver, le
+    premier des deux 02:00 d'une même série (`cles`) est celui de l'heure d'été."""
+    ete = ~df.duplicated([*cles, "valid_time"])
+    return (df["valid_time"].dt.tz_localize(LOCAL_TZ, ambiguous=ete.to_numpy())
+            .dt.tz_convert("UTC"))
 
 
 def cycle(run_date):

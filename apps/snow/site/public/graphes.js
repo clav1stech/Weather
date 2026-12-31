@@ -24,7 +24,7 @@ export function echelle(maximum, n = 4, minimum = 0) {
 
 export const chemin = points => points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
 
-/* Courbes horaires de plusieurs stations. Une valeur null interrompt le trait :
+/* Courbes horaires de plusieurs stations ou modèles. Une valeur null interrompt le trait :
    un trou reste un trou. `series` = [{classe, tirets, nom, valeurs}]. */
 export function courbes(g, series, x) {
   const fins = [];
@@ -48,15 +48,40 @@ export function courbes(g, series, x) {
   for (const f of fins) g.svg.append(s("text", {class: "fort", x: g.W - g.droite + 8, y: f.y - trop}, f.nom));
 }
 
-/* Axe d'une série horaire : minuit daté, puis toutes les 6 ou 12 heures. L'heure
+/* Axe d'une série horaire : minuit daté, puis toutes les 6 ou 12 heures (chaque heure sur 8 h
+   ou moins). L'heure
    est lue dans le texte ISO, donc à Paris quel que soit le navigateur. */
 export function axeHeures(g, heures, x) {
   heures.forEach((t, i) => {
     const hh = Number(t.slice(11, 13));
-    if (hh % (g.largeur < 420 ? 12 : 6)) return;
+    if (hh % (heures.length <= 8 ? 1 : g.largeur < 420 ? 12 : 6)) return;
     g.svg.append(s("line", {class: hh ? "tic" : "minuit", x1: x(i), x2: x(i), y1: hh ? g.sol : g.haut, y2: g.sol + 4}),
       s("text", {class: hh ? null : "fort", x: x(i), y: g.sol + 16, "text-anchor": "middle"}, hh ? `${hh} h` : `${t.slice(8, 10)}/${t.slice(5, 7)}`));
   });
+}
+
+/* Axe de plusieurs jours : un trait à chaque minuit de Paris, daté selon la place. */
+export function axeDates(g, heures, x) {
+  const minuits = heures.flatMap((t, i) => t.slice(11, 13) === "00" ? [i] : []);
+  const saut = Math.ceil(40 / (24 * g.largeur / heures.length));
+  minuits.forEach((i, k) => {
+    const date = k % saut === 0;
+    g.svg.append(s("line", {class: "tic", x1: x(i), x2: x(i), y1: date ? g.haut : g.sol, y2: g.sol + 4}));
+    if (date) g.svg.append(s("text", {class: "fort", x: x(i), y: g.sol + 16, "text-anchor": "middle"}, `${heures[i].slice(8, 10)}/${heures[i].slice(5, 7)}`));
+  });
+}
+
+/* Zone entre deux séries, interrompue là où l'une manque. */
+export function bande(g, bas, haut, x, classe) {
+  let d = "";
+  for (let i = 0, j; i < bas.length; i = j) {
+    j = i + 1;
+    if (bas[i] === null || haut[i] === null) continue;
+    while (j < bas.length && bas[j] !== null && haut[j] !== null) j++;
+    const points = serie => serie.slice(i, j).map((v, k) => [x(i + k), g.y(v)]);
+    d += chemin(points(haut)) + chemin(points(bas).reverse()).replace("M", "L") + "z";
+  }
+  g.svg.append(s("path", {class: classe, d}));
 }
 
 /* Colonne à sommet arrondi, posée sur sa base ; carrée si trop basse pour l'arrondi. */

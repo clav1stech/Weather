@@ -77,18 +77,36 @@ température et 35 couples Tx/Tn identiques. Écarts voulus :
 
 ### Modèles
 Explorer un run :
-- [ ] Choix du run : le plus frais, horizon plein, ou un cycle précis
-- [ ] Choix du lieu et de la variable. Village : T2m, T850, pression, épaisseur, iso 0°, Z500,
+- [x] Choix du run : le plus frais, horizon plein, ou un cycle précis
+- [x] Choix du lieu et de la variable. Village : T2m, T850, pression, épaisseur, iso 0°, Z500,
       T500. Sommet : T2m, neige horaire, neige au sol, rafales
-- [ ] Super-ensemble (éventail) et médianes par modèle, avec les seuils repères
-- [ ] Table large par échéance : médiane, P10, P90, dispersion, membres, modèles, puis par
+- [x] Super-ensemble (éventail) et médianes par modèle, avec les seuils repères
+- [x] Table large par échéance : médiane, P10, P90, dispersion, membres, modèles, puis par
       modèle médiane, contrôle, nombre de membres et écart au run précédent. Export CSV
 
 Maille fine Météo-France :
-- [ ] Météogramme AROME-PI et AROME-IFS : pluie, neige, T2m, aux deux lieux
-- [ ] Dispersion des membres PE-AROME et PE-ARPEGE par fenêtre de cumul
-- [ ] Probabilité de dépasser 1, 5 et 20 cm par fenêtre
-- [ ] Frise du type de précipitation AROME-PI, avec son caractère provisoire
+- [x] Météogramme AROME-PI et AROME-IFS : pluie, neige, T2m, aux deux lieux
+- [x] Dispersion des membres PE-AROME et PE-ARPEGE par fenêtre de cumul
+- [x] Probabilité de dépasser 1, 5 et 20 cm par fenêtre
+- [x] Frise du type de précipitation AROME-PI, avec son caractère provisoire
+
+Comparé le 2026-12-31 aux pages Streamlit rendues sur les mêmes données : 41 choix de run
+identiques ; sur trois d'entre eux (le plus frais, horizon plein, 26/12 18Z), toutes les variables,
+tables, courbes et seuils, soit environ 350 000 valeurs, puis toute la maille fine. Écarts voulus :
+- **Arrondis** : 0,1 pour les températures, la pression et les rafales, 1 m pour les altitudes,
+  0,01 pour la neige. Streamlit affiche deux décimales partout.
+- **Heures avant le run** : grisées. Un run contient aussi les heures du jour antérieures à son départ.
+- **Fin de portée d'un modèle** : signalée, car l'éventail change de forme sans que la météo change.
+- **Iso 0°** : seul GEFS la fournit sur la fenêtre. La page prévient que l'éventail ne vient que de lui.
+- **Météogramme** : pluie et température sur deux graphiques, et non sur deux axes superposés.
+- **PE-AROME, PE-ARPEGE** : la boîte (1 scénario sur 2) et les traits (8 sur 10) sont légendés tels
+  quels. Streamlit annonce P10 et P90 pour une boîte Plotly qui montre les quartiles.
+- **« Pluie » d'AROME** : c'est le total moins la neige ; sous 0 °C, la page prévient qu'il s'agit
+  sans doute d'autre chose. Streamlit l'affiche comme de la pluie.
+- **Type de précipitation** : montré aux deux lieux, code brut visible sans survol.
+
+PE-ARPEGE n'a encore aucune partition dans le magasin : son graphique suit le même code que
+PE-AROME, mais n'a pas pu être comparé sur données réelles.
 
 ### Fiabilité
 Convergence des runs :

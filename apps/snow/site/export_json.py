@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Export JSON du site statique neige, un fichier par page : Prévision (bulletin
-ici, vue d'ensemble dans `apercu.py`) et Observations (`observations.py`).
+ici, vue d'ensemble dans `apercu.py`), Observations (`observations.py`) et
+Modèles (`modeles.py`, avec un fichier par run dans `runs/`).
 
 Aucune règle métier ici : contrat, repondération, révisions, scénario et coupe
 par altitude viennent des fonctions des pages Streamlit. Le navigateur ne fait
@@ -11,8 +12,8 @@ Lecture seule des données. Usage (racine du dépôt), magasin externe :
 """
 
 import argparse
-import json
 import os
+import re
 import sys
 import time
 
@@ -33,7 +34,8 @@ from apps.snow.app.domains.neige.revisions import (METHODE_REVISIONS,  # noqa: E
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site.apercu import construire_apercu  # noqa: E402
 from apps.snow.site.commun import (ExportRefuse, cycle, entete, iso,  # noqa: E402
-                                   nul, pct)
+                                   nul, pct, serialiser)
+from apps.snow.site.modeles import construire_modeles  # noqa: E402
 from apps.snow.site.observations import construire_observations  # noqa: E402
 from core.ui.dates import date_fr  # noqa: E402
 
@@ -41,6 +43,8 @@ from core.ui.dates import date_fr  # noqa: E402
 SCHEMA = 2
 N_JOURS = 15
 SORTIE = os.path.join(_ICI, "public", "donnees")
+# Seuls fichiers que l'export peut supprimer : ceux des runs, nommés par cycle.
+_FICHIER_RUN = re.compile(r"\d{10}\.json")
 
 _BLOCS = (("ensemble", "Ensembles mondiaux", "run", SC.PEREMPTION_ENS_H),
           ("maille_fine", "Maille fine", "collecte", SC.PEREMPTION_HD_H),
@@ -195,28 +199,46 @@ def construire(maintenant=None):
         "sites": [_site(s, c, sig, j0) for s in SC.SITE_CODES]}
 
 
+def _runs_sortis(noms, dossier):
+    """Fichiers de runs en place, absents de la publication. Une publication sans
+    aucun run n'en supprime aucun."""
+    runs = os.path.join(dossier, "runs")
+    if not os.path.isdir(runs) or not any(n.startswith("runs/") for n in noms):
+        return []
+    return [os.path.join(runs, n) for n in sorted(os.listdir(runs))
+            if _FICHIER_RUN.fullmatch(n) and f"runs/{n}" not in noms]
+
+
+def _lire(chemin):
+    if not os.path.exists(chemin):
+        return None
+    with open(chemin, "rb") as f:
+        return f.read()
+
+
 def ecrire(pages, dossier=SORTIE):
-    """Publie toutes les pages {nom de fichier: contenu} ou aucune : tout est
-    sérialisé (NaN interdit) et posé à côté avant la première substitution, et un
-    échec en cours de route remet les fichiers précédents. Renvoie les tailles."""
-    octets = {nom: json.dumps(page, ensure_ascii=False, allow_nan=False,
-                              separators=(",", ":")).encode("utf-8")
+    """Publie toutes les pages {nom de fichier: contenu, ou octets déjà sérialisés}
+    ou aucune : tout est sérialisé et posé à côté avant la première substitution.
+    Les runs sortis de la fenêtre sont supprimés en dernier. Un échec en cours de
+    route remet les fichiers précédents, supprimés compris. Renvoie les tailles."""
+    octets = {nom: page if isinstance(page, bytes) else serialiser(page)
               for nom, page in pages.items()}
-    os.makedirs(dossier, exist_ok=True)
-    chemins = {nom: os.path.join(dossier, nom) for nom in octets}
+    chemins = {nom: os.path.join(dossier, *nom.split("/")) for nom in octets}
     avant = {}
     try:
         for nom, chemin in chemins.items():
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
             with open(f"{chemin}.tmp", "wb") as f:
                 f.write(octets[nom])
-        for nom, chemin in chemins.items():
-            ancien = None
-            if os.path.exists(chemin):
-                with open(chemin, "rb") as f:
-                    ancien = f.read()
+        for chemin in chemins.values():
+            ancien = _lire(chemin)
             os.replace(f"{chemin}.tmp", chemin)
             avant[chemin] = ancien
-    except OSError:
+        for chemin in _runs_sortis(octets, dossier):
+            ancien = _lire(chemin)
+            os.remove(chemin)
+            avant[chemin] = ancien
+    except BaseException:
         for chemin, ancien in avant.items():
             if ancien is None:
                 os.remove(chemin)
@@ -240,10 +262,16 @@ def main():
     maintenant = pd.Timestamp.now(tz="UTC")
     try:
         tailles = ecrire({"prevision.json": construire(maintenant),
-                          "observations.json": construire_observations(maintenant)}, dossier)
+                          "observations.json": construire_observations(maintenant),
+                          **construire_modeles(maintenant)}, dossier)
     except ExportRefuse as e:
         sys.exit(f"Export refusé : {e}. Les fichiers en place sont conservés.")
+    runs = [t for nom, t in tailles.items() if nom.startswith("runs/")]
+    print(f"{os.path.join(dossier, 'runs')} : {len(runs)} fichiers, "
+          f"{sum(runs) / 1024:.0f} Kio au total, {max(runs) / 1024:.0f} Kio au plus")
     for nom, taille in tailles.items():
+        if nom.startswith("runs/"):
+            continue
         print(f"{os.path.join(dossier, nom)} : {taille / 1024:.0f} Kio")
     print(f"Export en {time.monotonic() - debut:.1f} s")
 

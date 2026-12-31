@@ -34,7 +34,7 @@ export const tableau = (entetes, lignes, attrs) => h("table", attrs,
 const PAGES = [
   {code: "prevision", nom: "Prévision", href: "./", prete: true},
   {code: "observations", nom: "Observations", href: "observations.html", prete: true},
-  {code: "modeles", nom: "Modèles", href: "modeles.html"},
+  {code: "modeles", nom: "Modèles", href: "modeles.html", prete: true},
   {code: "fiabilite", nom: "Fiabilité", href: "fiabilite.html"},
 ];
 export const naviguer = code => $("nav").replaceChildren(...PAGES.filter(p => p.prete).map(p =>

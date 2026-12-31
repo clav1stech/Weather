@@ -1,6 +1,6 @@
 # Pilote : site statique neige
 
-Les pages « Prévision » (Bulletin neige et Vue d'ensemble réunis) et « Observations » existent en version web statique, à côté du dashboard
+Les pages « Prévision » (Bulletin neige et Vue d'ensemble réunis), « Observations » et « Modèles » (Explorer un run et Maille fine Météo-France réunis) existent en version web statique, à côté du dashboard
 Streamlit, qui reste la référence. Python calcule et exporte un JSON, le navigateur
 l'affiche. Il n'y a ni serveur ni base de données.
 
@@ -9,9 +9,11 @@ l'affiche. Il n'y a ni serveur ni base de données.
 | `apps/snow/site/export_json.py` | Calcule le bulletin avec les fonctions du dashboard et écrit toutes les pages dans `public/donnees/` (non versionné) |
 | `apps/snow/site/apercu.py` | Partie Vue d'ensemble du même fichier : tuiles, 48 heures, tendance |
 | `apps/snow/site/observations.py` | Contenu de `observations.json` : stations, iso 0°, séries horaires, Tx/Tn |
+| `apps/snow/site/modeles.py` | Contenu de `modeles.json` (liste des runs, maille fine) et un fichier par run dans `runs/` |
 | `public/commun.js`, `public/graphes.js` | Partagés par toutes les pages : navigation, chargement, formats ; cadre SVG et lecture des valeurs |
 | `public/prevision.js`, `public/apercu.js` | La page Prévision |
 | `public/observations.html`, `public/observations.js` | La page Observations |
+| `public/modeles.html`, `public/modeles.js` | La page Modèles ; elle charge un fichier de `runs/` au choix du run |
 | `apps/snow/site/public/` | La page : HTML, CSS et JavaScript natifs, sans étape de build |
 | `apps/snow/site/public/_headers` | En-têtes Cloudflare : `noindex`, politique de sécurité, cache |
 | `apps/snow/site/wrangler.toml` | Configuration Cloudflare, fichiers statiques seulement |
@@ -39,6 +41,16 @@ Tests : `.venv\Scripts\python.exe tests\test_snow_site_statique.py`
 Les fichiers en place sont conservés si aucun jour n'est classable, si aucune observation
 n'est lisible, ou si le magasin est illisible et que seule la copie gelée répond. Les pages
 sont publiées toutes ensemble ou pas du tout. `--sortie` désigne un dossier.
+
+Les runs sortis de la fenêtre de 10 jours sont supprimés de `runs/` après la publication, et
+remis en place si elle échoue. Seuls les fichiers nommés par cycle (`2026123106.json`) sont
+concernés.
+
+## Coût de l'export
+
+Mesuré le 2026-12-31 sur PC, 41 fichiers de runs : 123 s, pic de 620 Mio, 16,6 Mio de JSON.
+Un run pèse 505 Kio au plus, environ 75 Kio une fois compressé ; le visiteur n'en charge
+qu'un à la fois. La durée suit le nombre de runs, à raison d'environ 2 s chacun.
 
 ## Fraîcheur
 
@@ -83,5 +95,5 @@ les 2 h, après la collecte neige (minute 35 des heures paires, UTC).
 ## Modifier le format du JSON
 
 Tout changement incompatible incrémente le `SCHEMA` de la page, dans son module Python
-(`export_json.py`, `observations.py`) **et** dans son script (un test vérifie l'égalité). Une page ouverte avec un autre schéma affiche un message au
+(`export_json.py`, `observations.py`, `modeles.py`) **et** dans son script (un test vérifie l'égalité). Une page ouverte avec un autre schéma affiche un message au
 lieu de valeurs fausses.

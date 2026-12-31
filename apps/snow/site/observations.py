@@ -17,7 +17,7 @@ from apps.snow.app.data.observations import (daily_txtn_obs, load_obs,
 from apps.snow.app.domains.observations import logic
 from apps.snow.app.runtime import LOCAL_TZ
 from apps.snow.site.commun import (ExportRefuse, degres, entete, entier, iso,
-                                   nul)
+                                   nul, utc)
 from core.ui.dates import date_fr
 
 # À incrémenter à tout changement incompatible, avec SCHEMA dans observations.js.
@@ -105,19 +105,11 @@ def _signaux(obs):
             + f" Mesure prise entre {bas['station_nom']} et {haut['station_nom']}."}}
 
 
-def _utc(df):
-    """Heures de Paris naïves → UTC. Au passage à l'heure d'hiver, le premier des
-    deux relevés de 02:00 d'une station est celui de l'heure d'été."""
-    ete = ~df.duplicated(["station_id", "valid_time"])
-    return (df["valid_time"].dt.tz_localize(LOCAL_TZ, ambiguous=ete.to_numpy())
-            .dt.tz_convert("UTC"))
-
-
 def _historique(sig, obs):
     """Séries horaires alignées sur une grille SANS trou : une heure non relevée y
     vaut None, donc une interruption de la courbe."""
     f = obs_window(sig, SC.OBS_FENETRE_GRAPHE_H)
-    f = f.assign(utc=_utc(f))
+    f = f.assign(utc=utc(f, ["station_id"]))
     heures = pd.date_range(f["utc"].min(), f["utc"].max(), freq="h")
 
     def series(col, decimales):

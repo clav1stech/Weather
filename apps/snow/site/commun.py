@@ -9,10 +9,14 @@ from apps.snow import snow_config as SC
 from apps.snow.app.data import db
 from apps.snow.app.domains.neige.contrat import _paris
 from apps.snow.app.runtime import LOCAL_TZ
+from core.ui.dates import date_fr
 from core.version import SHARED_VERSION
 
 # Cible d'un export toutes les 2 h : deux passages manqués sont tolérés.
 ALERTE_EXPORT_H = 6
+# Export automatique du 1er de MOIS_REPRISE au dernier jour avant MOIS_SOMMEIL (UTC),
+# comme le cron de site_neige.yml.
+MOIS_REPRISE, MOIS_SOMMEIL = 11, 5
 
 
 class ExportRefuse(RuntimeError):
@@ -25,6 +29,18 @@ def serialiser(page):
                       separators=(",", ":")).encode("utf-8")
 
 
+def sommeil(maintenant):
+    """Prochaine pause de l'export automatique, ou pause en cours. `fin` laisse au
+    premier export de la saison le même délai que l'alerte."""
+    utc_ = maintenant.tz_convert("UTC")
+    annee = utc_.year + (utc_.month >= MOIS_REPRISE)
+    debut = pd.Timestamp(annee, MOIS_SOMMEIL, 1, tz="UTC")
+    reprise = pd.Timestamp(annee, MOIS_REPRISE, 1, tz="UTC")
+    return {"debut": debut.isoformat(),
+            "fin": (reprise + pd.Timedelta(hours=ALERTE_EXPORT_H)).isoformat(),
+            "reprise": f"1er {date_fr(reprise, '%B')}"}
+
+
 def entete(schema, maintenant):
     """Champs communs à toutes les pages : format, dates de l'export."""
     return {
@@ -32,7 +48,8 @@ def entete(schema, maintenant):
         "genere_le": maintenant.tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
         "perime_le": (maintenant + pd.Timedelta(hours=ALERTE_EXPORT_H))
         .tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
-        "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris", "version": SHARED_VERSION}
+        "alerte_h": ALERTE_EXPORT_H, "sommeil": sommeil(maintenant),
+        "fuseau": "Europe/Paris", "version": SHARED_VERSION}
 
 
 def nul(x):

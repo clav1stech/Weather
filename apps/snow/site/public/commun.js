@@ -23,6 +23,10 @@ export const instant = format({day: "2-digit", month: "2-digit", hour: "2-digit"
 export const jourMois = format({day: "2-digit", month: "2-digit"});
 export const depasse = iso => iso !== null && Date.now() > Date.parse(iso);
 
+/* Texte de la pause saisonnière si elle est en cours, sinon null ; il remplace toute alerte d'âge. */
+export const enSommeil = ({sommeil: x}) => depasse(x.debut) && !depasse(x.fin)
+  ? `Site en sommeil jusqu’au ${x.reprise} : les données ne sont plus mises à jour automatiquement.` : null;
+
 export function age(iso) {
   const min = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
   if (min < 1) return "à l’instant";

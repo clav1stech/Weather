@@ -1,6 +1,6 @@
 // Page Prévision. Affichage seul : probabilités, paliers, catégories et états
 // viennent du JSON (apps/snow/site/export_json.py). Seule l'horloge est évaluée ici.
-import {$, h, s, pct, signe, majuscule, instant, jourMois, depasse, age, naviguer, charger} from "./commun.js";
+import {$, h, s, pct, signe, majuscule, instant, jourMois, depasse, enSommeil, age, naviguer, charger} from "./commun.js";
 import {cadre} from "./graphes.js";
 import {actualiser, rendreApercu} from "./apercu.js";
 
@@ -33,7 +33,7 @@ function rendreAges() {
   const textes = [];
   if (vieux) textes.push(`Ce bulletin n’a pas été mis à jour depuis plus de ${bulletin.alerte_h} heures. Il peut ne plus refléter les dernières prévisions.`);
   if (sourcesVieilles) textes.push(`Les prévisions sources sont périmées : leur run le plus ancien dépasse ${ens.seuil_h} heures.`);
-  const texte = textes.join(" ");
+  const texte = enSommeil(bulletin) ?? textes.join(" ");
   // Réécrire un texte identique ferait répéter l'alerte par les lecteurs d'écran.
   if ($("alerte").textContent !== texte) $("alerte").textContent = texte;
   $("alerte").hidden = !texte;

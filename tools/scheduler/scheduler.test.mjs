@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 
-import { declencher } from "./declencheur.mjs";
+import { declencher, demande } from "./declencheur.mjs";
 import { AGE_MAX_H, retards, surveiller } from "./fraicheur.mjs";
 import { PLANNING, ciblesPour, estControle } from "./planning.mjs";
 import worker from "./worker.mjs";
@@ -11,14 +11,14 @@ import worker from "./worker.mjs";
 const JETON = "jeton-ultra-secret";
 const MINUTE = 60_000;
 const JOUR = Date.UTC(2026, 11, 27);
-const WORKFLOW = readFileSync(
-  new URL("../../.github/workflows/run_forecast.yml", import.meta.url), "utf8");
+const lireWorkflow = (nom) => readFileSync(
+  new URL(`../../.github/workflows/${nom}`, import.meta.url), "utf8");
 
 const fetchOrigine = globalThis.fetch;
 afterEach(() => { globalThis.fetch = fetchOrigine; });
 
-function passages24h() {
-  return Array.from({ length: 288 }, (_, i) => ciblesPour(JOUR + i * 5 * MINUTE));
+function passages24h(jour = JOUR) {
+  return Array.from({ length: 288 }, (_, i) => ciblesPour(jour + i * 5 * MINUTE));
 }
 
 function reponses(...codes) {
@@ -38,8 +38,19 @@ test("24 h : le nombre exact de lancements par cible", () => {
   for (const cible of passages24h().flat()) compte[cible] = (compte[cible] ?? 0) + 1;
   assert.deepEqual(compte, {
     api: 12, t2m: 12, snow: 12, obs: 24, "snow-obs": 24, vintages: 24, obs6m: 96,
-    sauvegarde: 4,
+    sauvegarde: 4, "site-neige": 12,
   });
+});
+
+test("le site neige part aux heures impaires, de novembre à avril inclus", () => {
+  assert.deepEqual(ciblesPour(Date.UTC(2027, 0, 1, 1, 5)), ["site-neige"]);
+  assert.deepEqual(ciblesPour(Date.UTC(2027, 0, 1, 2, 5)), []);
+  assert.deepEqual(ciblesPour(Date.UTC(2027, 3, 30, 23, 5)), ["site-neige"]);
+  assert.deepEqual(ciblesPour(Date.UTC(2027, 4, 1, 1, 5)), []);
+  assert.deepEqual(ciblesPour(Date.UTC(2027, 9, 31, 23, 5)), []);
+  assert.deepEqual(ciblesPour(Date.UTC(2027, 10, 1, 1, 5)), ["site-neige"]);
+  // Hors saison, les collectes gardent leur cadence.
+  assert.equal(passages24h(Date.UTC(2027, 6, 1)).flat().length, 208);
 });
 
 test("jamais legacy, both ni all, et une cible au plus par passage", () => {
@@ -57,13 +68,44 @@ test("les heures sont en UTC et les heures impaires exclues", () => {
   assert.deepEqual(ciblesPour(Date.UTC(2026, 6, 1, 22, 35, 12)), ["snow"]);
 });
 
-test("la table reprend les crons de secours et les cibles du workflow", () => {
-  const options = WORKFLOW.match(/options: \[(both,[^\]]+)\]/)[1].split(", ");
-  for (const { cible, minutes, pasHeures } of PLANNING) {
-    assert.ok(options.includes(cible), cible);
-    const cron = `${minutes.join(",")} ${pasHeures === 1 ? "*" : `*/${pasHeures}`} * * *`;
-    assert.ok(WORKFLOW.includes(`- cron: '${cron}'`), `${cible} : ${cron}`);
+// « 1-4,11,12 » → [1, 2, 3, 4, 11, 12] ; « 1-23/2 » → les heures impaires.
+function valeurs(champ, min, max) {
+  return champ.split(",").flatMap((partie) => {
+    const [plage, pas = 1] = partie.split("/");
+    const [debut, fin = debut] = plage === "*" ? [min, max] : plage.split("-").map(Number);
+    return Array.from({ length: Math.floor((fin - debut) / pas) + 1 }, (_, i) => debut + i * pas);
+  });
+}
+
+test("la table reprend exactement les crons de secours, dans les deux sens", () => {
+  const options = lireWorkflow("run_forecast.yml").match(/options: \[(both,[^\]]+)\]/)[1].split(", ");
+  const horaires = (nom) => [...lireWorkflow(nom).matchAll(/^ *- cron: '([^']+)'/gm)].map(([, cron]) => {
+    const [minutes, heures, , mois] = cron.split(" ");
+    return JSON.stringify([valeurs(minutes, 0, 59), valeurs(heures, 0, 23), valeurs(mois, 1, 12)]);
+  });
+  const attendus = {};
+  for (const { cible, minutes, pasHeures, decalage = 0, mois = valeurs("*", 1, 12) } of PLANNING) {
+    const { workflow, inputs } = demande(cible);
+    if (inputs.target) assert.ok(options.includes(cible), cible);
+    const heures = valeurs(`${decalage}-23/${pasHeures}`, 0, 23);
+    (attendus[workflow] ??= []).push(JSON.stringify([minutes, heures, mois]));
   }
+  assert.deepEqual(Object.keys(attendus).sort(), ["run_forecast.yml", "site_neige.yml"]);
+  for (const [workflow, liste] of Object.entries(attendus)) {
+    assert.deepEqual(horaires(workflow).sort(), liste.sort(), workflow);
+  }
+});
+
+test("le site neige est publié, par le planificateur comme par le cron", async () => {
+  const { appels, appel } = reponses(204);
+  await declencher("site-neige", JETON, { appel, pause: sansAttente });
+  assert.equal(appels[0].url,
+    "https://api.github.com/repos/clav1stech/weather/actions/workflows/site_neige.yml/dispatches");
+  assert.deepEqual(JSON.parse(appels[0].options.body), { ref: "main", inputs: { publier: "true" } });
+  const yml = lireWorkflow("site_neige.yml");
+  assert.match(yml, /^      publier:$/m);
+  assert.match(yml, /^        if: inputs\.publier \|\| github\.event_name == 'schedule'$/m);
+  assert.match(yml, /cancel-in-progress: false/);
 });
 
 test("la requête porte ref main, une cible explicite et un User-Agent", async () => {
@@ -122,7 +164,7 @@ test("le worker suit scheduledTime, pas l'horloge", async (t) => {
   globalThis.fetch = appel;
   await worker.scheduled({ scheduledTime: JOUR + 20 * MINUTE }, { GITHUB_TOKEN: JETON });
   assert.equal(JSON.parse(appels[0].options.body).inputs.target, "obs");
-  await worker.scheduled({ scheduledTime: JOUR + 65 * MINUTE }, {});
+  await worker.scheduled({ scheduledTime: JOUR + 75 * MINUTE }, {});
   assert.equal(appels.length, 1);
 });
 

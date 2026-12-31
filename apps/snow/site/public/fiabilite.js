@@ -1,6 +1,6 @@
 // Page Fiabilité. Affichage seul : écarts, biais, compositions, paliers et états viennent
 // du JSON (apps/snow/site/fiabilite.py). Seule l'horloge est évaluée ici.
-import {$, h, s, nb, ecart, liste, boutons, tableau, instant, depasse, age, naviguer, charger} from "./commun.js";
+import {$, h, s, nb, ecart, liste, boutons, tableau, instant, depasse, enSommeil, age, naviguer, charger} from "./commun.js";
 import {STYLE, axeDates, bande, cadre, cleTrait, courbes, echelle, poser, surRedimension} from "./graphes.js";
 
 const SCHEMA = 1;
@@ -241,7 +241,7 @@ function etats() {
   const vieux = depasse(d.perime_le);
   $("age-export").textContent = `${age(d.genere_le)} (${instant(d.genere_le)})`;
   $("age-export").className = vieux ? "vieux" : "";
-  const texte = vieux ? `Cette page n’a pas été mise à jour depuis plus de ${d.alerte_h} heures. Des runs plus récents existent sans doute.` : "";
+  const texte = enSommeil(d) ?? (vieux ? `Cette page n’a pas été mise à jour depuis plus de ${d.alerte_h} heures. Des runs plus récents existent sans doute.` : "");
   if ($("alerte").textContent !== texte) $("alerte").textContent = texte;
   $("alerte").hidden = !texte;
 }

@@ -204,7 +204,7 @@ repère maille fine. Streamlit garde ce défaut, à corriger dans `hd_vertical_h
 | Maille fine absente (Open-Meteo, Météo-France, ou les deux) | « — » et motif affiché, le reste de la page demeure |
 | GEFS absent | Limite pluie-neige « — », modèle manquant nommé |
 | Dernier run ECMWF coupé à 100 h | Run précédent à horizon plein retenu |
-| Export de plus de 6 h | Bandeau d'alerte |
+| Export de plus de 6 h | Bandeau d'alerte ; de mai à octobre, « Site en sommeil » |
 | Passage à l'heure d'hiver et d'été | Jours de 25 h et 23 h, décalages horaires justes |
 
 Limite connue : la nuit du passage à l'heure d'hiver, la coupe des 48 heures n'a qu'une des deux
@@ -241,4 +241,4 @@ Les jours proches ne sont pas concernés par les fins anciennes, qui commencent 
 2. **Observations**
 3. **Modèles**
 4. **Fiabilité**
-5. Contrôle de parité complet : fait le 2026-12-31. La décision de publier reste à prendre
+5. Contrôle de parité complet : fait le 2026-12-31. Site publié le même jour, voir `docs/PILOTE_SITE_STATIQUE.md`

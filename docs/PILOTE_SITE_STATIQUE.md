@@ -20,7 +20,7 @@ l'affiche. Il n'y a ni serveur ni base de données.
 | `apps/snow/site/public/` | La page : HTML, CSS et JavaScript natifs, sans étape de build |
 | `apps/snow/site/public/_headers` | En-têtes Cloudflare : `noindex`, politique de sécurité, cache |
 | `apps/snow/site/wrangler.toml` | Configuration Cloudflare, fichiers statiques seulement |
-| `.github/workflows/site_neige.yml` | Export et publication, en déclenchement manuel seul |
+| `.github/workflows/site_neige.yml` | Export et publication, toutes les 2 h en saison ou à la demande |
 | `tests/test_snow_site_statique.py` | Export identique au contrat et au bulletin, cas limites |
 
 ## Lancer en local
@@ -53,6 +53,7 @@ concernés.
 
 Mesuré le 2026-12-31 sur PC, 41 fichiers de runs : 141 s, pic de 728 Mio, 17,3 Mio de JSON,
 dont 516 Kio pour Fiabilité (123 s et 620 Mio avant cette page).
+En CI, téléchargement du magasin compris : 51 s, et 1 min 36 s pour le job entier.
 Remesuré le même jour après le contrôle de parité : 83 à 127 s selon la charge du PC, pic de 695 à 734 Mio.
 Un run pèse 505 Kio au plus, environ 75 Kio une fois compressé ; le visiteur n'en charge
 qu'un à la fois. La durée suit le nombre de runs, à raison d'environ 2 s chacun.
@@ -61,33 +62,53 @@ qu'un à la fois. La durée suit le nombre de runs, à raison d'environ 2 s chac
 
 La page affiche deux âges, calculés par le navigateur :
 
-- **Page générée** : date de l'export, avec une alerte au-delà de 6 h (`ALERTE_EXPORT_H`) ;
+- **Page générée** : date de l'export, avec une alerte au-delà de 6 h (`ALERTE_EXPORT_H`),
+  remplacée hors saison par le bandeau de sommeil ;
 - **Prévisions sources** : run le plus ancien des ensembles, avec une alerte au-delà du
   seuil du contrat (`PEREMPTION_ENS_H`, 18 h).
+
+Sur « Prévision », un modèle absent du dernier cycle est dit « pas encore reçu », comme dans
+« Fiabilité » : aucun run plus récent de ce modèle n'est arrivé. Au-delà de `PEREMPTION_ENS_H` (18 h)
+après le départ du cycle, le texte devient « il manque ».
 
 L'âge de chaque modèle se lit dans « Sources et couverture ». Sur « Observations », chaque
 station est dite « ancienne » au-delà de `OBS_PERIMEE_H` (3 h).
 
-## Publier (rien n'est déployé à ce jour)
+## Publication
 
-1. Créer un compte Cloudflare et un jeton d'API limité à la modification des Workers.
-2. Ajouter les secrets GitHub Actions `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID`.
-3. Fusionner le workflow sur `main` : GitHub ne propose le déclenchement manuel que
-   pour un workflow présent sur la branche par défaut.
-4. Actions → « Site statique neige (pilote) » → Run workflow. Sans cocher « Publier »,
-   le site est seulement exporté et conservé en artefact pendant 7 jours.
+Le site est en ligne depuis le 31/12/2026, à une adresse publique non indexée :
+<https://weather-bulletin-neige.clav1stech.workers.dev> (Worker `weather-bulletin-neige`).
 
-Après la première publication, vérifier les 4 pages en ligne et l'en-tête `noindex`.
+**Automatique, de novembre à avril inclus** : toutes les 2 h, à la minute 5 des heures
+impaires (UTC), une demi-heure après le départ de la collecte neige. Deux déclencheurs :
 
-Rien ne republie tout seul : sans cron, l'alerte de 6 h finit toujours par s'afficher. Avant de
-diffuser l'adresse, ajouter un déclenchement toutes les 2 h, par exemple à la minute 5 des heures
-impaires, une demi-heure après le départ de la collecte. En CI, chaque export retélécharge les
-partitions du magasin, car le cache local n'y existe pas : la durée réelle reste à mesurer au premier
-lancement, sans publier.
+- le planificateur externe (`tools/scheduler/planning.mjs`, cible `site-neige`), à l'heure ;
+- le cron de `site_neige.yml`, en secours, souvent en retard ou sauté par GitHub.
 
-Le site est public, à une adresse `*.workers.dev`. Tant que le déclenchement reste manuel,
-l'alerte de 6 h apparaît normalement après chaque export. La cible est un export toutes
-les 2 h, après la collecte neige (minute 35 des heures paires, UTC).
+Un double déclenchement est sans danger : l'export ne fait que lire le magasin, et le groupe
+`site-neige` exécute les passages l'un après l'autre. Le second republie les mêmes pages, ou
+des pages plus fraîches. Un troisième remplace celui qui attendait. Coût : environ 2 minutes
+de GitHub Actions par passage, gratuites pour un dépôt public.
+
+**Manuelle, toute l'année** : Actions → « Site statique neige (pilote) » → Run workflow. Sans
+cocher « Publier », le site est seulement exporté et conservé en artefact pendant 7 jours.
+
+Les secrets GitHub Actions `CLOUDFLARE_API_TOKEN` (limité à la modification des Workers) et
+`CLOUDFLARE_ACCOUNT_ID` sont nécessaires. Un export refusé ou une publication en échec laisse
+en ligne la version précédente ; l'alerte de 6 h finit alors par s'afficher.
+
+## Hors saison
+
+Du 1er mai au 31 octobre, rien n'est publié automatiquement. Le bandeau « Site en sommeil
+jusqu'au 1er novembre » remplace alors les alertes d'âge. Les dates viennent de `sommeil`
+(`commun.py`) et sont dans chaque export : le dernier export d'avril suffit à les afficher tout
+l'été. Le 1er novembre, l'alerte de 6 h ne revient que si le premier export tarde de plus de 6 h.
+
+Changer la saison se fait à trois endroits, dont des tests vérifient l'accord : `commun.py`
+(`MOIS_REPRISE`, `MOIS_SOMMEIL`), le cron de `site_neige.yml` et `planning.mjs`.
+
+GitHub désactive les crons d'un dépôt public resté 60 jours sans activité. À la reprise,
+vérifier dans Actions que le workflow est actif.
 
 ## Revenir en arrière
 

@@ -24,7 +24,7 @@ export default {
     );
     const echecs = bilans.filter((b) => b.status === "rejected").map((b) => b.reason.message);
     for (const [i, bilan] of bilans.entries()) {
-      if (bilan.status === "fulfilled") console.log(`${cibles[i]} : collecte lancée`);
+      if (bilan.status === "fulfilled") console.log(`${cibles[i]} : lancement demandé`);
     }
     // Lever marque le passage en erreur dans l'historique Cloudflare.
     if (echecs.length > 0) {

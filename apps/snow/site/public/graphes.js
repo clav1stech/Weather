@@ -3,25 +3,61 @@
 import {h, s} from "./commun.js";
 
 /* Cadre avec graduations horizontales. `y` convertit une valeur en pixels. */
-export function cadre(boite, {gauche = 44, droite = 12, haut = 10, bas = 24, max = 1, pas, texte = String}) {
+export function cadre(boite, {gauche = 44, droite = 12, haut = 10, bas = 24, min = 0, max = 1, pas, texte = String}) {
   const {width: W, height: H} = boite.getBoundingClientRect();
   if (!W || !H) return null;
   const svg = s("svg", {"aria-hidden": "true"}), sol = H - bas;
-  const y = v => sol - v / max * (sol - haut);
-  if (pas) for (let v = 0; v <= max + 1e-9; v += pas)
+  const y = v => sol - (v - min) / (max - min) * (sol - haut);
+  if (pas) for (let v = min; v <= max + 1e-9; v += pas)
     svg.append(s("line", {class: "grille", x1: gauche, x2: W - droite, y1: y(v), y2: y(v)}),
       s("text", {x: gauche - 7, y: y(v) + 4, "text-anchor": "end"}, texte(v)));
   return {svg, W, H, gauche, droite, haut, sol, y, largeur: W - gauche - droite};
 }
 
-/* Pas « rond » donnant au plus `n` intervalles, et maximum d'axe associé. */
-export function echelle(maximum, n = 4) {
-  const brut = Math.max(maximum, 1e-9) / n, p = 10 ** Math.floor(Math.log10(brut));
+/* Pas « rond » visant `n` intervalles, et bornes d'axe associées. */
+export function echelle(maximum, n = 4, minimum = 0) {
+  const brut = Math.max(maximum - minimum, 1e-9) / n, p = 10 ** Math.floor(Math.log10(brut));
   const pas = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= brut);
-  return {pas, max: Math.ceil(maximum / pas - 1e-9) * pas || pas};
+  const min = Math.floor(minimum / pas + 1e-9) * pas, max = Math.ceil(maximum / pas - 1e-9) * pas;
+  return {pas, min, max: max > min ? max : min + pas};
 }
 
 export const chemin = points => points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+
+/* Courbes horaires de plusieurs stations. Une valeur null interrompt le trait :
+   un trou reste un trou. `series` = [{classe, tirets, nom, valeurs}]. */
+export function courbes(g, series, x) {
+  const fins = [];
+  for (const serie of series) {
+    let d = "", leve = true;
+    serie.valeurs.forEach((v, i, t) => {
+      if (v === null) { leve = true; return; }
+      d += `${leve ? "M" : "L"}${x(i).toFixed(1)} ${g.y(v).toFixed(1)}`;
+      // Isolée entre deux trous, une mesure ne forme aucun trait : elle devient un point.
+      if (leve && (t[i + 1] ?? null) === null) g.svg.append(s("circle", {class: `point ${serie.classe}`, cx: x(i), cy: g.y(v), r: 3}));
+      leve = false;
+    });
+    g.svg.append(s("path", {class: `courbe ${serie.classe}`, d, "stroke-dasharray": serie.tirets}));
+    const derniere = serie.valeurs.findLast(v => v !== null);
+    if (derniere !== undefined) fins.push({nom: serie.nom, y: g.y(derniere) + 4});
+  }
+  // Noms au bout des courbes, écartés d'une ligne au moins ; écran étroit : légende seule.
+  if (g.droite < 60) return;
+  fins.sort((a, b) => a.y - b.y).forEach((f, i) => { if (i) f.y = Math.max(f.y, fins[i - 1].y + 13); });
+  const trop = Math.max(0, (fins.at(-1)?.y ?? 0) - g.sol - 4);
+  for (const f of fins) g.svg.append(s("text", {class: "fort", x: g.W - g.droite + 8, y: f.y - trop}, f.nom));
+}
+
+/* Axe d'une série horaire : minuit daté, puis toutes les 6 ou 12 heures. L'heure
+   est lue dans le texte ISO, donc à Paris quel que soit le navigateur. */
+export function axeHeures(g, heures, x) {
+  heures.forEach((t, i) => {
+    const hh = Number(t.slice(11, 13));
+    if (hh % (g.largeur < 420 ? 12 : 6)) return;
+    g.svg.append(s("line", {class: hh ? "tic" : "minuit", x1: x(i), x2: x(i), y1: hh ? g.sol : g.haut, y2: g.sol + 4}),
+      s("text", {class: hh ? null : "fort", x: x(i), y: g.sol + 16, "text-anchor": "middle"}, hh ? `${hh} h` : `${t.slice(8, 10)}/${t.slice(5, 7)}`));
+  });
+}
 
 /* Colonne à sommet arrondi, posée sur sa base ; carrée si trop basse pour l'arrondi. */
 export function colonne(x, y, largeur, hauteur, attrs) {

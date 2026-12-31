@@ -33,7 +33,7 @@ export const tableau = (entetes, lignes, attrs) => h("table", attrs,
 /* Seules les pages terminées portent `prete` et paraissent dans la navigation. */
 const PAGES = [
   {code: "prevision", nom: "Prévision", href: "./", prete: true},
-  {code: "observations", nom: "Observations", href: "observations.html"},
+  {code: "observations", nom: "Observations", href: "observations.html", prete: true},
   {code: "modeles", nom: "Modèles", href: "modeles.html"},
   {code: "fiabilite", nom: "Fiabilité", href: "fiabilite.html"},
 ];

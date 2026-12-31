@@ -58,12 +58,22 @@ présentation, voulus :
 - **Cumuls** : la probabilité est une ligne de chiffres sous les barres, pas un second axe.
 
 ### Observations
-- [ ] Carte par station (3 de référence, 2 d'appoint) : température, neige au sol, vent ou
+- [x] Carte par station (3 de référence, 2 d'appoint) : température, neige au sol, vent ou
       rafales, humidité, heure, mention « ancienne »
-- [ ] Iso 0 °C observée, gradient thermique, inversion probable
-- [ ] Température comparée des stations
-- [ ] Hauteur de neige au sol
-- [ ] Tx/Tn des jours révolus complets
+- [x] Iso 0 °C observée, gradient thermique, inversion probable
+- [x] Température comparée des stations
+- [x] Hauteur de neige au sol
+- [x] Tx/Tn des jours révolus complets
+
+Comparé le 2026-12-31 à la page Streamlit rendue sur les mêmes données : 5 cartes, 360 points de
+température et 35 couples Tx/Tn identiques. Écarts voulus :
+- **Cartes** : seul le dernier relevé est montré. Streamlit complète un champ manquant par sa
+  dernière valeur connue, sous l'heure du relevé récent. Rafales et vent moyen sont tous deux donnés.
+- **Iso 0° et gradient** : stations relevées à la même heure seulement ; iso 0° arrondie à 10 m.
+- **Trous** : la courbe s'interrompt, là où Streamlit relie les points.
+- **Neige au sol** : aucune des cinq stations n'en a fourni depuis le 15 juillet 2026. La page le dit ;
+  le graphique, testé sur données fictives, paraîtra dès la première valeur.
+- **Tx/Tn** : même calcul, mais la page précise que la journée va de 23 h la veille à 23 h.
 
 ### Modèles
 Explorer un run :

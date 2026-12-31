@@ -95,10 +95,19 @@ svg .plein{fill:var(--f)}svg .fort{fill:var(--texte);font-weight:600}svg .contou
 svg text.mini{font-size:9.5px}#bilan td{white-space:normal}
 svg .bande{fill:var(--f-neige);opacity:.2}svg .seuil{stroke:var(--discret);stroke-width:1.5;stroke-dasharray:6 4}svg .moustache{fill:none;stroke:var(--texte);stroke-width:1.5}
 svg .tic{stroke:var(--trait)}svg .minuit{stroke:var(--discret);stroke-width:1}svg .source{stroke:var(--discret);stroke-width:3}svg .maintenant{stroke:var(--alerte-trait);stroke-width:1.5}
+/* Stations rangées par altitude décroissante, voisines distinctes pour les daltonismes. */
+.st1{--c:light-dark(#257de0,#338ced)}.st2{--c:light-dark(#c2560c,#e76624)}.st3{--c:light-dark(#009478,#00a888)}.st4{--c:light-dark(#6a4ce2,#9887ef)}.st5{--c:light-dark(#cc2f78,#e24d8b)}
+.bulle li[class^=st]{--f:var(--c)}
+.suite{margin-top:26px}.note{margin-top:10px;max-width:90ch}.espace{margin-top:24px}
+.stations{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:10px}.tuiles.deux{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px}
+.station{background:var(--panneau);border-top:3px solid var(--c)}.station h3{font-weight:400}.station h3 b{color:var(--texte);font-size:15px}.station .gros{font-size:31px;font-variant-numeric:tabular-nums}
+.station dl{margin:10px 0 8px;font-size:13.5px}.station dl div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid var(--trait)}.station dt{color:var(--discret)}.station dd{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}.station small{font-weight:400;color:var(--discret)}
+.station.vieille .gros,.station.vieille dd{color:var(--discret)}.ancienne{color:var(--alerte-trait);font-size:13px;font-weight:600}
+.trait svg{width:26px;height:8px;margin-right:6px}
 footer{margin-top:14px;align-items:flex-start}footer details{flex:1 1 300px;min-width:0}
 @media(max-width:900px){.une-tete,.duo{grid-template-columns:minmax(0,1fr)}.duo{gap:0}
 .jours{grid-template-columns:repeat(var(--n),minmax(76px,1fr));overflow-x:auto;padding:4px;margin-inline:-4px}}
-@media(max-width:760px){.tuiles{grid-template-columns:minmax(0,1fr);gap:8px}.tuile{padding:12px 14px}}
+@media(max-width:760px){.tuiles,.tuiles.deux,.stations{grid-template-columns:minmax(0,1fr);gap:8px}.tuile{padding:12px 14px}}
 @media(max-width:530px){main{padding:14px 13px 30px}.panneau{padding:14px}.une{padding:0}.une-tete,.une-pied{padding:14px}
 .chiffres{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:12px 8px}.autres li{grid-template-columns:1fr auto}.autres li span:last-child{grid-column:1/-1}
-.choix button{min-height:40px}.legende button{min-height:32px}}
+.choix button{min-height:40px}.legende button{min-height:32px}.station dl{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}}

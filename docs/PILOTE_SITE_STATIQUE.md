@@ -1,15 +1,17 @@
 # Pilote : site statique neige
 
-La page « Prévision » (Bulletin neige et Vue d'ensemble réunis) existe en version web statique, à côté du dashboard
+Les pages « Prévision » (Bulletin neige et Vue d'ensemble réunis) et « Observations » existent en version web statique, à côté du dashboard
 Streamlit, qui reste la référence. Python calcule et exporte un JSON, le navigateur
 l'affiche. Il n'y a ni serveur ni base de données.
 
 | Fichier | Rôle |
 |---|---|
-| `apps/snow/site/export_json.py` | Calcule le bulletin avec les fonctions du dashboard et écrit `public/donnees/prevision.json` (non versionné) |
+| `apps/snow/site/export_json.py` | Calcule le bulletin avec les fonctions du dashboard et écrit toutes les pages dans `public/donnees/` (non versionné) |
 | `apps/snow/site/apercu.py` | Partie Vue d'ensemble du même fichier : tuiles, 48 heures, tendance |
+| `apps/snow/site/observations.py` | Contenu de `observations.json` : stations, iso 0°, séries horaires, Tx/Tn |
 | `public/commun.js`, `public/graphes.js` | Partagés par toutes les pages : navigation, chargement, formats ; cadre SVG et lecture des valeurs |
 | `public/prevision.js`, `public/apercu.js` | La page Prévision |
+| `public/observations.html`, `public/observations.js` | La page Observations |
 | `apps/snow/site/public/` | La page : HTML, CSS et JavaScript natifs, sans étape de build |
 | `apps/snow/site/public/_headers` | En-têtes Cloudflare : `noindex`, politique de sécurité, cache |
 | `apps/snow/site/wrangler.toml` | Configuration Cloudflare, fichiers statiques seulement |
@@ -34,8 +36,9 @@ Tests : `.venv\Scripts\python.exe tests\test_snow_site_statique.py`
 
 ## Quand l'export refuse d'écrire
 
-Le fichier en place est conservé si aucun jour n'est classable, ou si le magasin est
-illisible et que seule la copie gelée répond. L'écriture est atomique.
+Les fichiers en place sont conservés si aucun jour n'est classable, si aucune observation
+n'est lisible, ou si le magasin est illisible et que seule la copie gelée répond. Les pages
+sont publiées toutes ensemble ou pas du tout. `--sortie` désigne un dossier.
 
 ## Fraîcheur
 
@@ -45,7 +48,8 @@ La page affiche deux âges, calculés par le navigateur :
 - **Prévisions sources** : run le plus ancien des ensembles, avec une alerte au-delà du
   seuil du contrat (`PEREMPTION_ENS_H`, 18 h).
 
-L'âge de chaque modèle se lit dans « Sources et couverture ».
+L'âge de chaque modèle se lit dans « Sources et couverture ». Sur « Observations », chaque
+station est dite « ancienne » au-delà de `OBS_PERIMEE_H` (3 h).
 
 ## Publier (rien n'est déployé à ce jour)
 
@@ -72,11 +76,12 @@ les 2 h, après la collecte neige (minute 35 des heures paires, UTC).
 
 1. Créer `public/<page>.html` et son script, sur le modèle de `index.html` : un `<nav id="nav">`,
    un `<div id="message">`, puis `naviguer("<code>")` et `charger("donnees/<page>.json", …)`.
-2. Une fois la page terminée, ajouter `prete: true` à sa ligne dans `PAGES` (`commun.js`) :
+2. Écrire son contenu dans un module Python et l'ajouter à l'appel d'`ecrire` dans `export_json.py`.
+3. Une fois la page terminée, ajouter `prete: true` à sa ligne dans `PAGES` (`commun.js`) :
    elle paraît alors dans la navigation de toutes les pages.
 
 ## Modifier le format du JSON
 
-Tout changement incompatible incrémente `SCHEMA` dans `export_json.py` **et** dans `prevision.js`
-(un test vérifie l'égalité). Une page ouverte avec un autre schéma affiche un message au
+Tout changement incompatible incrémente le `SCHEMA` de la page, dans son module Python
+(`export_json.py`, `observations.py`) **et** dans son script (un test vérifie l'égalité). Une page ouverte avec un autre schéma affiche un message au
 lieu de valeurs fausses.

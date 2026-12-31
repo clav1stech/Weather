@@ -4,6 +4,24 @@
 import pandas as pd
 
 from apps.snow.app.domains.neige.contrat import _paris
+from apps.snow.app.runtime import LOCAL_TZ
+
+# Cible d'un export toutes les 2 h : deux passages manqués sont tolérés.
+ALERTE_EXPORT_H = 6
+
+
+class ExportRefuse(RuntimeError):
+    """Données insuffisantes : l'export en place est conservé."""
+
+
+def entete(schema, maintenant):
+    """Champs communs à toutes les pages : format, dates de l'export."""
+    return {
+        "schema": schema,
+        "genere_le": maintenant.tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
+        "perime_le": (maintenant + pd.Timedelta(hours=ALERTE_EXPORT_H))
+        .tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
+        "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris"}
 
 
 def nul(x):

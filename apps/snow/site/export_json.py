@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Export JSON de la page « Prévision » du site statique neige : bulletin (ici)
-et vue d'ensemble (`apercu.py`).
+"""Export JSON du site statique neige, un fichier par page : Prévision (bulletin
+ici, vue d'ensemble dans `apercu.py`) et Observations (`observations.py`).
 
 Aucune règle métier ici : contrat, repondération, révisions, scénario et coupe
 par altitude viennent des fonctions des pages Streamlit. Le navigateur ne fait
-qu'afficher ce fichier et comparer l'horloge aux échéances `perime_le`.
+qu'afficher ces fichiers et comparer l'horloge aux échéances `perime_le`.
 
 Lecture seule des données. Usage (racine du dépôt), magasin externe :
     WEATHER_STORE=1 python apps/snow/site/export_json.py
@@ -32,23 +32,19 @@ from apps.snow.app.domains.neige.revisions import (METHODE_REVISIONS,  # noqa: E
                                                    revisions)
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site.apercu import construire_apercu  # noqa: E402
-from apps.snow.site.commun import cycle, iso, nul, pct  # noqa: E402
+from apps.snow.site.commun import (ExportRefuse, cycle, entete, iso,  # noqa: E402
+                                   nul, pct)
+from apps.snow.site.observations import construire_observations  # noqa: E402
 from core.ui.dates import date_fr  # noqa: E402
 
 # À incrémenter à tout changement incompatible, avec SCHEMA dans prevision.js.
 SCHEMA = 2
 N_JOURS = 15
-# Cible d'un export toutes les 2 h : deux passages manqués sont tolérés.
-ALERTE_EXPORT_H = 6
-SORTIE = os.path.join(_ICI, "public", "donnees", "prevision.json")
+SORTIE = os.path.join(_ICI, "public", "donnees")
 
 _BLOCS = (("ensemble", "Ensembles mondiaux", "run", SC.PEREMPTION_ENS_H),
           ("maille_fine", "Maille fine", "collecte", SC.PEREMPTION_HD_H),
           ("regional", "Ensembles Météo-France", "run", SC.PEREMPTION_ENS_H))
-
-
-class ExportRefuse(RuntimeError):
-    """Données insuffisantes : l'export en place est conservé."""
 
 
 def _ligne(r, proba):
@@ -193,43 +189,63 @@ def construire(maintenant=None):
         raise ExportRefuse("magasin illisible, seule la copie git gelée répond")
     j0 = heure.tz_localize(None).normalize()
     return {
-        "schema": SCHEMA, "methode_revisions": METHODE_REVISIONS,
-        "genere_le": maintenant.tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
-        "perime_le": (maintenant + pd.Timedelta(hours=ALERTE_EXPORT_H))
-        .tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
-        "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris",
+        **entete(SCHEMA, maintenant), "methode_revisions": METHODE_REVISIONS,
         "blocs": _blocs(c), "coupe": _coupe(heure),
         "apercu": construire_apercu(sig, maintenant),
         "sites": [_site(s, c, sig, j0) for s in SC.SITE_CODES]}
 
 
-def ecrire(bulletin, chemin=SORTIE):
-    """Écriture atomique : sérialisé en entier (NaN interdit) avant de toucher au
-    disque, puis substitué d'un seul coup. Renvoie la taille en octets."""
-    octets = json.dumps(bulletin, ensure_ascii=False, allow_nan=False,
-                        separators=(",", ":")).encode("utf-8")
-    os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    tmp = f"{chemin}.tmp"
+def ecrire(pages, dossier=SORTIE):
+    """Publie toutes les pages {nom de fichier: contenu} ou aucune : tout est
+    sérialisé (NaN interdit) et posé à côté avant la première substitution, et un
+    échec en cours de route remet les fichiers précédents. Renvoie les tailles."""
+    octets = {nom: json.dumps(page, ensure_ascii=False, allow_nan=False,
+                              separators=(",", ":")).encode("utf-8")
+              for nom, page in pages.items()}
+    os.makedirs(dossier, exist_ok=True)
+    chemins = {nom: os.path.join(dossier, nom) for nom in octets}
+    avant = {}
     try:
-        with open(tmp, "wb") as f:
-            f.write(octets)
-        os.replace(tmp, chemin)
+        for nom, chemin in chemins.items():
+            with open(f"{chemin}.tmp", "wb") as f:
+                f.write(octets[nom])
+        for nom, chemin in chemins.items():
+            ancien = None
+            if os.path.exists(chemin):
+                with open(chemin, "rb") as f:
+                    ancien = f.read()
+            os.replace(f"{chemin}.tmp", chemin)
+            avant[chemin] = ancien
+    except OSError:
+        for chemin, ancien in avant.items():
+            if ancien is None:
+                os.remove(chemin)
+            else:
+                with open(chemin, "wb") as f:
+                    f.write(ancien)
+        raise
     finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-    return len(octets)
+        for chemin in chemins.values():
+            if os.path.exists(f"{chemin}.tmp"):
+                os.remove(f"{chemin}.tmp")
+    return {nom: len(o) for nom, o in octets.items()}
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--sortie", default=SORTIE)
-    chemin = p.parse_args().sortie
+    p.add_argument("--sortie", default=SORTIE, help="dossier des fichiers JSON")
+    dossier = p.parse_args().sortie
     debut = time.monotonic()
+    # Même instant pour toutes les pages : elles décrivent un seul état.
+    maintenant = pd.Timestamp.now(tz="UTC")
     try:
-        taille = ecrire(construire(), chemin)
+        tailles = ecrire({"prevision.json": construire(maintenant),
+                          "observations.json": construire_observations(maintenant)}, dossier)
     except ExportRefuse as e:
-        sys.exit(f"Export refusé : {e}. Le fichier en place est conservé.")
-    print(f"{chemin} : {taille / 1024:.0f} Kio en {time.monotonic() - debut:.1f} s")
+        sys.exit(f"Export refusé : {e}. Les fichiers en place sont conservés.")
+    for nom, taille in tailles.items():
+        print(f"{os.path.join(dossier, nom)} : {taille / 1024:.0f} Kio")
+    print(f"Export en {time.monotonic() - debut:.1f} s")
 
 
 if __name__ == "__main__":

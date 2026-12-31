@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Export JSON du site statique neige (apps/snow/site/export_json.py) : mêmes
-valeurs que le contrat et le bulletin, None ≠ 0, états conservés, export valide
+valeurs que le contrat, le bulletin et la page Observations, None ≠ 0, états conservés, export valide
 jamais écrasé par un échec. Lit les parquets gelés du dépôt, à une heure figée.
 Exécutable sans pytest : `python tests/test_snow_site_statique.py`."""
 
@@ -17,6 +17,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 
 from apps.snow.app.data import db, store  # noqa: E402
+from apps.snow.app.data import observations as O  # noqa: E402
 from apps.snow.app.domains.neige import bulletin as B  # noqa: E402
 from apps.snow.app.domains.neige import contrat as K  # noqa: E402
 from apps.snow.app.domains.neige import logic  # noqa: E402
@@ -24,9 +25,11 @@ from apps.snow.app.domains.neige import revisions as R  # noqa: E402
 from apps.snow.app.domains.neige.page import profil_maille_fine  # noqa: E402
 from apps.snow.app.data.runsets import latest_complete_run_sub  # noqa: E402
 from apps.snow.app.domains.neige import weather_type as W  # noqa: E402
+from apps.snow.app.domains.observations import logic as OL  # noqa: E402
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site import apercu as A  # noqa: E402
 from apps.snow.site import export_json as X  # noqa: E402
+from apps.snow.site import observations as XO  # noqa: E402
 
 _CACHE = {}
 
@@ -37,9 +40,8 @@ def _export():
         dernier = pd.read_parquet(db.SC.DB_ENS_PATH, columns=["run_date"])["run_date"].max()
         t = (dernier + pd.Timedelta(hours=8)).tz_localize("UTC")
         with tempfile.TemporaryDirectory() as d:
-            chemin = os.path.join(d, "donnees", "prevision.json")
-            X.ecrire(X.construire(t), chemin)
-            with open(chemin, encoding="utf-8") as f:
+            X.ecrire({"prevision.json": X.construire(t)}, os.path.join(d, "donnees"))
+            with open(os.path.join(d, "donnees", "prevision.json"), encoding="utf-8") as f:
                 _CACHE["x"] = json.load(f), t.tz_convert(LOCAL_TZ)
     return _CACHE["x"]
 
@@ -181,23 +183,127 @@ def test_etats_et_peremption():
     assert pd.Timestamp(x["perime_le"]) - pd.Timestamp(x["genere_le"]) == pd.Timedelta(hours=6)
 
 
-def test_echec_conserve_l_export():
+def test_publication_de_toutes_les_pages_ou_aucune():
+    def lus(d):
+        return {n: json.load(open(os.path.join(d, n), encoding="utf-8"))
+                for n in sorted(os.listdir(d))}
+    avant = {"a.json": {"v": 1}, "b.json": {"v": 1}}
+    vrai = os.replace
     with tempfile.TemporaryDirectory() as d:
-        chemin = os.path.join(d, "bulletin.json")
-        X.ecrire({"valide": True}, chemin)
+        X.ecrire(avant, d)
         try:
-            X.ecrire({"p": float("nan")}, chemin)
+            X.ecrire({"a.json": {"v": 2}, "b.json": {"v": float("nan")}}, d)
             raise AssertionError("NaN aurait dû être refusé")
         except ValueError:
             pass
-        assert os.listdir(d) == ["bulletin.json"]
-        with open(chemin, encoding="utf-8") as f:
-            assert json.load(f) == {"valide": True}
+        assert lus(d) == avant
+
+        def bloque(source, cible):
+            if cible.endswith("b.json"):
+                raise PermissionError("fichier ouvert ailleurs")
+            vrai(source, cible)
+        os.replace = bloque
+        try:
+            X.ecrire({"a.json": {"v": 2}, "b.json": {"v": 2}, "c.json": {"v": 2}}, d)
+            raise AssertionError("l'échec doit remonter")
+        except PermissionError:
+            pass
+        finally:
+            os.replace = vrai
+        assert lus(d) == avant
 
 
-def _refuse(t):
+def _observations():
+    if "o" not in _CACHE:
+        dernier = pd.read_parquet(db.SC.DB_OBS_PATH, columns=["valid_time"])["valid_time"].max()
+        t = (dernier + pd.Timedelta(hours=1)).tz_localize("UTC")
+        x = XO.construire_observations(t)
+        _CACHE["o"] = json.loads(json.dumps(x, allow_nan=False)), t.tz_convert(LOCAL_TZ)
+    return _CACHE["o"]
+
+
+def test_observations_egales_aux_fonctions_de_la_page():
+    x, t = _observations()
+    sig = O.obs_signature()
+    obs, naif = O.load_obs(sig), t.tz_localize(None)
+    for st in x["stations"]:
+        r = obs[obs["station_id"] == st["code"]].iloc[-1]
+        assert pd.Timestamp(st["heure"]).tz_localize(None) == r["valid_time"]
+        assert st["temperature"] == A.degres(r["t"])
+        assert (pd.Timestamp(st["perime_le"]).tz_localize(None) < naif) == \
+            OL.est_perimee(r["valid_time"], naif)
+        for m, (col, _, _, facteur) in zip(st["mesures"], XO._MESURES):
+            assert m["valeur"] == (None if pd.isna(r[col]) else f"{r[col] * facteur:.0f}")
+            assert (m["motif"] is None) == (m["valeur"] is not None)
+    f = O.obs_window(sig, db.SC.OBS_FENETRE_GRAPHE_H)
+    h = x["historique"]
+    for col, cle, dec in (("t", "t", 1), ("hneige", "neige", 0)):
+        for code in db.SC.OBS_STATION_IDS:
+            attendu = f[f["station_id"] == code].dropna(subset=[col])
+            lu = {pd.Timestamp(i).tz_localize(None): v
+                  for i, v in zip(h["heures"], h[cle].get(code, [])) if v is not None}
+            assert lu == dict(zip(attendu["valid_time"], attendu[col].astype(float).round(dec)))
+    assert (h["motif_neige"] is None) == bool(h["neige"])
+    jours = OL.txtn_jours_complets(O.daily_txtn_obs(sig), now=naif)
+    lus = {(li["date"], c): v for li in x["journees"]["lignes"]
+           for c, v in li["cases"].items() if v}
+    assert lus == {(f"{r.date:%Y-%m-%d}", r.station_id): {"tx": A.degres(r.tx), "tn": A.degres(r.tn)}
+                   for r in jours.dropna(subset=["tx", "tn"]).itertuples()}
+    assert len(x["journees"]["lignes"]) == jours["date"].nunique() > 0
+
+
+def _obs(heure, **temperatures):
+    """Relevés d'une heure ; clé = « s » + identifiant de station."""
+    vide = {c: float("nan") for c in db.SC.OBS_VAR_COLS}
+    return pd.DataFrame([{**vide, "valid_time": pd.Timestamp(heure), "station_id": k[1:],
+                          "station_nom": db.SC.OBS_NOM_BY_ID[k[1:]], "t": v}
+                         for k, v in temperatures.items()])
+
+
+def test_observations_absentes_ou_decalees():
+    a, b = "2027-01-10 11:00", "2027-01-10 12:00"
+    obs = pd.concat([_obs(a, s74182001=4.0, s74236002=-2.0, s74056006=-15.0),
+                     _obs(b, s74182001=5.0)], ignore_index=True)
+    obs.loc[0, "humidite"] = 80.0
+    st = XO._station(db.SC.OBS_STATION_BY_ID["74182001"], 5, obs)
+    # L'humidité de 11 h ne passe pas sous l'heure de 12 h.
+    assert st["temperature"] == "+5,0" and st["heure"].startswith("2027-01-10T12")
+    assert [m["valeur"] for m in st["mesures"]] == [None] * 4
+    assert st["mesures"][3]["motif"] == "absente du dernier relevé"
+    assert st["mesures"][0]["motif"] == "non fournie par cette station"
+    assert XO._station(db.SC.OBS_STATION_BY_ID["74056001"], 4, obs)["heure"] is None
+    # Une station en avance d'une heure ne se compare pas aux autres.
+    s = XO._signaux(obs)
+    assert s["heure"].startswith("2027-01-10T11")
+    assert s["iso0"]["altitude"] == OL.iso0_observee(obs.iloc[:3])
+    assert "Annecy" in s["iso0"]["detail"] and "Arbois" in s["iso0"]["detail"]
+    assert XO._signaux(obs.iloc[3:])["iso0"]["valeur"] == "—"
+    gel = XO._signaux(_obs(a, s74182001=-6.0, s74056001=-8.0, s74236002=-3.0))
+    assert gel["iso0"]["valeur"] == "Sous 458 m" and gel["gradient"]["inversion"]
+    assert gel["gradient"]["valeur"].startswith("−2,2")
+    assert XO._signaux(_obs(a, s74182001=1.0, s74056006=2.0))["iso0"]["valeur"] == "Au-dessus de 3 842 m"
+    assert XO._signaux(_obs(a, s74182001=-1.0, s74236002=2.0))["iso0"]["valeur"] == "—"
+
+
+def test_observations_trou_et_changement_d_heure():
+    # 31 octobre 2027 : deux relevés portent 02:00 à Paris ; 04:00 manque.
+    obs = pd.concat([_obs(f"2027-10-31 {h}", s74083002=v) for h, v in
+                     (("01:00", 1.0), ("02:00", 2.0), ("02:00", 2.5), ("03:00", 3.0), ("05:00", 5.0))],
+                    ignore_index=True)
+    fenetre = XO.obs_window
+    XO.obs_window = lambda sig, heures: obs
     try:
-        X.construire(t)
+        h = XO._historique(None, obs)
+    finally:
+        XO.obs_window = fenetre
+    assert h["t"]["74083002"] == [1.0, 2.0, 2.5, 3.0, None, 5.0]
+    assert [t[11:13] + t[-6:] for t in h["heures"]][1:3] == ["02+02:00", "02+01:00"]
+    assert "31 octobre 2027" in h["motif_neige"]
+
+
+def _refuse(t, construire=X.construire):
+    try:
+        construire(t)
     except X.ExportRefuse as e:
         return str(e)
     raise AssertionError("export attendu refusé")
@@ -212,25 +318,32 @@ def test_refus_sans_donnee_ou_magasin_illisible():
     store.store_active, store.get_store = lambda: True, panne
     try:
         assert "git gelée" in _refuse(_export()[1])
+        assert "observations" in _refuse(_observations()[1], XO.construire_observations)
     finally:
         store.store_active, store.get_store = actif, magasin
 
 
-def test_schema_identique_dans_la_page():
-    with open(os.path.join(_ROOT, "apps/snow/site/public/prevision.js"), encoding="utf-8") as f:
-        assert int(re.search(r"const SCHEMA = (\d+);", f.read())[1]) == X.SCHEMA
+def _public(nom):
+    with open(os.path.join(_ROOT, "apps/snow/site/public", nom), encoding="utf-8") as f:
+        return f.read()
 
 
-def test_page_et_scripts_coherents():
+def test_schema_identique_dans_les_pages():
+    for script, schema in (("prevision.js", X.SCHEMA), ("observations.js", XO.SCHEMA)):
+        assert int(re.search(r"const SCHEMA = (\d+);", _public(script))[1]) == schema
+
+
+def test_pages_et_scripts_coherents():
     """Tout identifiant visé par un script existe, et toute page annoncée aussi."""
-    public = os.path.join(_ROOT, "apps/snow/site/public")
-    lus = {n: open(os.path.join(public, n), encoding="utf-8").read()
-           for n in ("index.html", "commun.js", "apercu.js", "prevision.js")}
-    ids = set(re.findall(r'id="([\w-]+)"', lus["index.html"]))
-    vises = set(re.findall(r'\$\("([\w-]+)"\)', lus["apercu.js"] + lus["prevision.js"] + lus["commun.js"]))
-    assert vises and not vises - ids, vises - ids
-    for href in re.findall(r'href: "([^"]+)", prete: true', lus["commun.js"]):
-        assert os.path.exists(os.path.join(public, "index.html" if href == "./" else href)), href
+    for page, scripts in (("index.html", ("apercu.js", "prevision.js")),
+                          ("observations.html", ("observations.js",))):
+        ids = set(re.findall(r'id="([\w-]+)"', _public(page)))
+        vises = set(re.findall(r'\$\("([\w-]+)"\)', "".join(map(_public, (*scripts, "commun.js")))))
+        assert vises and not vises - ids, (page, vises - ids)
+    annoncees = re.findall(r'href: "([^"]+)", prete: true', _public("commun.js"))
+    assert "observations.html" in annoncees
+    for href in annoncees:
+        assert _public("index.html" if href == "./" else href), href
 
 
 if __name__ == "__main__":

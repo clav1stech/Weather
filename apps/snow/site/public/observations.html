@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Observations – Megève</title>
+<meta name="description" content="Température, vent et neige mesurés autour de Megève, d’Annecy à l’Aiguille du Midi.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="donnees/observations.json" as="fetch" crossorigin>
+<script src="observations.js" type="module"></script>
+</head>
+<body>
+<main>
+<header>
+  <span class="wordmark">WEATHER</span>
+  <nav id="nav" aria-label="Pages"></nav>
+  <dl class="ages" id="ages" hidden>
+    <div><dt>Page générée</dt><dd id="age-export"></dd></div>
+    <div><dt>Dernier relevé</dt><dd id="age-releve"></dd></div>
+  </dl>
+</header>
+<div class="lieu">
+  <div><p class="discret">Haute-Savoie, mesures des stations Météo-France</p><h1>Observations</h1></div>
+</div>
+<div id="alerte" class="alerte" role="alert" hidden></div>
+<div id="message" class="panneau message" role="status">Chargement des données…</div>
+<noscript><p class="panneau message">Cette page a besoin de JavaScript pour afficher les observations.</p></noscript>
+
+<div id="contenu" hidden>
+  <section aria-labelledby="titre-reference">
+    <h2 id="titre-reference">Autour de Megève</h2>
+    <p class="discret">Trois stations de référence, du balcon à la haute montagne. Combloux, à 4 km, est la plus proche du village.</p>
+    <div class="stations" id="reference"></div>
+  </section>
+  <section class="suite" aria-labelledby="titre-vallees">
+    <h2 id="titre-vallees">En vallée</h2>
+    <p class="discret">Deux stations d’appoint, pour comparer avec l’air du bas.</p>
+    <div class="stations" id="vallees"></div>
+  </section>
+  <p class="discret petit note">— : grandeur que la station ne fournit pas, ce n’est pas une panne.</p>
+
+  <section class="suite" aria-labelledby="titre-signaux">
+    <h2 id="titre-signaux">Ce que disent les altitudes</h2>
+    <p class="discret" id="signaux-heure"></p>
+    <div class="tuiles deux" id="signaux"></div>
+  </section>
+
+  <section class="panneau" aria-labelledby="titre-t">
+    <h2 id="titre-t">Température comparée</h2>
+    <p class="discret" id="t-legende"></p>
+    <p id="t-vide" class="vide" hidden>Aucune température reçue sur la période.</p>
+    <div id="t-bloc">
+      <div class="cles" id="t-cles"></div>
+      <div class="trace haute" id="t"></div>
+    </div>
+    <h3 class="espace">Neige au sol</h3>
+    <p id="neige-vide" class="appui" hidden></p>
+    <div id="neige-bloc">
+      <div class="cles" id="neige-cles"></div>
+      <div class="trace" id="neige"></div>
+    </div>
+    <details><summary>Tableau heure par heure</summary>
+      <div class="defile long" id="heures" tabindex="0" role="region" aria-label="Tableau heure par heure"></div></details>
+  </section>
+
+  <section class="panneau" aria-labelledby="titre-jours">
+    <h2 id="titre-jours">Maximum et minimum des derniers jours</h2>
+    <p class="discret">Température la plus haute, puis la plus basse, en °C.</p>
+    <p id="jours-vide" class="vide" hidden>Aucune journée complète pour le moment.</p>
+    <div class="defile" id="journees" tabindex="0" role="region" aria-label="Maximum et minimum par jour et par station"></div>
+    <p class="discret petit note" id="jours-note"></p>
+  </section>
+
+  <footer>
+    <details><summary>Source et méthode</summary>
+      <p id="source"></p>
+      <p>Mesures brutes, sans correction. Elles servent à suivre le temps réel et n’entrent dans aucun calcul de la page Prévision.</p>
+      <p>L’iso 0° est l’altitude où l’air passe sous 0 °C. Elle est estimée en ligne droite entre deux stations : c’est un repère, moins précis quand les deux stations sont éloignées en altitude. Elle se compare à l’iso 0° de la page Prévision.</p>
+      <p>L’air se refroidit en moyenne d’environ 6,5 °C par 1 000 m. Une baisse beaucoup plus faible révèle une inversion : l’air froid reste bloqué en bas. La mesure va de la station la plus basse à la plus haute : une inversion limitée à la vallée peut lui échapper.</p>
+    </details>
+    <p class="discret">Heures de Paris</p>
+  </footer>
+</div>
+</main>
+</body>
+</html>

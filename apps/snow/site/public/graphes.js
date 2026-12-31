@@ -2,6 +2,11 @@
 // des valeurs au survol, au toucher ou aux flèches du clavier.
 import {h, s} from "./commun.js";
 
+// Teinte et tirets par modèle : l'identité ne tient jamais à la couleur seule.
+export const STYLE = {ECMWF: ["st1", null], AIFS: ["st3", "7 4"], GEFS: ["st2", "2 4"]};
+export const cleTrait = (classe, tirets, nom, suite) => h("span", {class: `trait ${classe}`},
+  s("svg", {viewBox: "0 0 26 8", "aria-hidden": "true"}, s("path", {class: "courbe", d: "M0 4H26", "stroke-dasharray": tirets})), h("b", {}, nom), suite);
+
 /* Cadre avec graduations horizontales. `y` convertit une valeur en pixels. */
 export function cadre(boite, {gauche = 44, droite = 12, haut = 10, bas = 24, min = 0, max = 1, pas, texte = String}) {
   const {width: W, height: H} = boite.getBoundingClientRect();
@@ -37,7 +42,7 @@ export function courbes(g, series, x) {
       if (leve && (t[i + 1] ?? null) === null) g.svg.append(s("circle", {class: `point ${serie.classe}`, cx: x(i), cy: g.y(v), r: 3}));
       leve = false;
     });
-    g.svg.append(s("path", {class: `courbe ${serie.classe}`, d, "stroke-dasharray": serie.tirets}));
+    g.svg.append(s("path", {class: `courbe ${serie.classe}`, d, "stroke-dasharray": serie.tirets, "stroke-opacity": serie.opacite}));
     const derniere = serie.valeurs.findLast(v => v !== null);
     if (derniere !== undefined) fins.push({nom: serie.nom, y: g.y(derniere) + 4});
   }
@@ -60,10 +65,11 @@ export function axeHeures(g, heures, x) {
   });
 }
 
-/* Axe de plusieurs jours : un trait à chaque minuit de Paris, daté selon la place. */
-export function axeDates(g, heures, x) {
+/* Axe de plusieurs jours : un trait à chaque minuit de Paris, daté selon la place.
+   `parJour` = nombre d'échéances par jour. */
+export function axeDates(g, heures, x, parJour = 24) {
   const minuits = heures.flatMap((t, i) => t.slice(11, 13) === "00" ? [i] : []);
-  const saut = Math.ceil(40 / (24 * g.largeur / heures.length));
+  const saut = Math.ceil(40 / (parJour * g.largeur / heures.length));
   minuits.forEach((i, k) => {
     const date = k % saut === 0;
     g.svg.append(s("line", {class: "tic", x1: x(i), x2: x(i), y1: date ? g.haut : g.sol, y2: g.sol + 4}));
@@ -100,27 +106,31 @@ export function bandesJours(g, jours) {
 }
 
 /* Pose le graphique et sa lecture. `x(i)` = abscisse du point i, `lire(i)` =
-   {titre, lignes: [{classe, valeur, nom}], pied}. */
-export function poser(boite, g, {nom, n, x, lire}) {
+   {titre, lignes: [{classe, valeur, nom}], pied}. Une carte ajoute `rangs` = {n, y, haut} :
+   n lignes de `haut` pixels centrées sur y(k), parcourues par ↑ et ↓ ; `lire(i, k)`. */
+export function poser(boite, g, {nom, n, x, lire, rangs}) {
   const bulle = h("div", {class: "bulle", "aria-hidden": "true"});
-  const repere = s("line", {class: "repere", y1: g.haut, y2: g.sol, visibility: "hidden"});
+  const repere = rangs ? s("rect", {class: "visee", width: rangs.large, height: rangs.haut, visibility: "hidden"})
+    : s("line", {class: "repere", y1: g.haut, y2: g.sol, visibility: "hidden"});
   g.svg.append(repere);
   boite.replaceChildren(g.svg, bulle);
   bulle.hidden = true;
-  let courant = Math.min(Number(boite.dataset.i || 0), n - 1);
+  let courant = Math.min(Number(boite.dataset.i || 0), n - 1), rang = 0;
   const attrs = {tabindex: 0, role: "slider", "aria-label": nom, "aria-valuemin": 1, "aria-valuemax": n, "aria-orientation": "horizontal"};
   for (const [k, v] of Object.entries(attrs)) boite.setAttribute(k, v);
   const decrire = () => {
-    const l = lire(courant);
+    const l = lire(courant, rang);
     boite.dataset.i = courant;
     boite.setAttribute("aria-valuenow", courant + 1);
     boite.setAttribute("aria-valuetext", `${l.titre} : ` + l.lignes.map(r => `${r.valeur} ${r.nom}`).join(", ") + (l.pied ? `. ${l.pied}` : ""));
     return l;
   };
-  const montrer = i => {
+  const montrer = (i, k = rang) => {
     courant = Math.max(0, Math.min(n - 1, i));
+    if (rangs) rang = Math.max(0, Math.min(rangs.n - 1, k));
     const l = decrire(), px = x(courant);
-    repere.setAttribute("x1", px); repere.setAttribute("x2", px); repere.setAttribute("visibility", "visible");
+    for (const [a, v] of Object.entries(rangs ? {x: px - rangs.large / 2, y: rangs.y(rang) - rangs.haut / 2} : {x1: px, x2: px})) repere.setAttribute(a, v);
+    repere.setAttribute("visibility", "visible");
     bulle.replaceChildren(h("b", {}, l.titre), h("ul", {}, l.lignes.map(r => h("li", {class: r.classe}, h("b", {}, r.valeur), ` ${r.nom}`))),
       l.pied ? h("p", {}, l.pied) : "");
     bulle.hidden = false;
@@ -131,10 +141,10 @@ export function poser(boite, g, {nom, n, x, lire}) {
   };
   const cacher = () => { bulle.hidden = true; repere.setAttribute("visibility", "hidden"); };
   const viser = ev => {
-    const px = ev.clientX - boite.getBoundingClientRect().left;
+    const bord = boite.getBoundingClientRect(), px = ev.clientX - bord.left;
     let i = 0;
     for (let k = 1; k < n; k++) if (Math.abs(x(k) - px) < Math.abs(x(i) - px)) i = k;
-    montrer(i);
+    montrer(i, rangs && Math.round((ev.clientY - bord.top - rangs.y(0)) / rangs.haut));
   };
   // Propriétés et non addEventListener : un nouveau tracé remplace les précédentes.
   boite.onpointermove = boite.onpointerdown = viser;
@@ -146,6 +156,8 @@ export function poser(boite, g, {nom, n, x, lire}) {
     const cible = {ArrowRight: courant + 1, ArrowUp: courant + 1, ArrowLeft: courant - 1, ArrowDown: courant - 1,
       PageUp: courant + page, PageDown: courant - page, Home: 0, End: n - 1}[ev.key];
     if (ev.key === "Escape") cacher();
+    const saut = rangs && {ArrowUp: -1, ArrowDown: 1}[ev.key];
+    if (saut) { ev.preventDefault(); return montrer(courant, rang + saut); }
     if (cible === undefined) return;
     ev.preventDefault();
     montrer(cible);

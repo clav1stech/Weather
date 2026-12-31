@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Export JSON du site statique neige, un fichier par page : Prévision (bulletin
-ici, vue d'ensemble dans `apercu.py`), Observations (`observations.py`) et
-Modèles (`modeles.py`, avec un fichier par run dans `runs/`).
+ici, vue d'ensemble dans `apercu.py`), Observations (`observations.py`), Modèles
+(`modeles.py`, avec un fichier par run dans `runs/`) et Fiabilité (`fiabilite.py`).
 
 Aucune règle métier ici : contrat, repondération, révisions, scénario et coupe
 par altitude viennent des fonctions des pages Streamlit. Le navigateur ne fait
@@ -35,6 +35,7 @@ from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site.apercu import construire_apercu  # noqa: E402
 from apps.snow.site.commun import (ExportRefuse, cycle, entete, iso,  # noqa: E402
                                    nul, pct, serialiser)
+from apps.snow.site.fiabilite import construire_fiabilite  # noqa: E402
 from apps.snow.site.modeles import construire_modeles  # noqa: E402
 from apps.snow.site.observations import construire_observations  # noqa: E402
 from core.ui.dates import date_fr  # noqa: E402
@@ -263,7 +264,8 @@ def main():
     try:
         tailles = ecrire({"prevision.json": construire(maintenant),
                           "observations.json": construire_observations(maintenant),
-                          **construire_modeles(maintenant)}, dossier)
+                          **construire_modeles(maintenant),
+                          "fiabilite.json": construire_fiabilite(maintenant)}, dossier)
     except ExportRefuse as e:
         sys.exit(f"Export refusé : {e}. Les fichiers en place sont conservés.")
     runs = [t for nom, t in tailles.items() if nom.startswith("runs/")]

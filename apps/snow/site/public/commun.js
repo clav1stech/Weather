@@ -13,6 +13,11 @@ export const s = (nom, attrs, ...enfants) => noeud(document.createElementNS(NS, 
 export const pct = n => n === null || n === undefined ? "—" : `${n}\u00a0%`;
 export const signe = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0";
 export const majuscule = t => t.charAt(0).toUpperCase() + t.slice(1);
+// Nombre à décimales fixes, « — » si absent ; `ecart` y ajoute le signe.
+export const nb = (v, dec) => v === null || v === undefined ? "—"
+  : v.toLocaleString("fr-FR", {minimumFractionDigits: dec, maximumFractionDigits: dec}).replace("-", "−");
+export const ecart = (v, dec) => v > 0 ? `+${nb(v, dec)}` : nb(v, dec);
+export const liste = noms => noms.length < 2 ? noms.join("") : `${noms.slice(0, -1).join(", ")} et ${noms.at(-1)}`;
 const format = opts => { const f = new Intl.DateTimeFormat("fr-FR", {timeZone: "Europe/Paris", ...opts}); return iso => f.format(new Date(iso)); };
 export const instant = format({day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
 export const jourMois = format({day: "2-digit", month: "2-digit"});
@@ -35,7 +40,7 @@ const PAGES = [
   {code: "prevision", nom: "Prévision", href: "./", prete: true},
   {code: "observations", nom: "Observations", href: "observations.html", prete: true},
   {code: "modeles", nom: "Modèles", href: "modeles.html", prete: true},
-  {code: "fiabilite", nom: "Fiabilité", href: "fiabilite.html"},
+  {code: "fiabilite", nom: "Fiabilité", href: "fiabilite.html", prete: true},
 ];
 export const naviguer = code => $("nav").replaceChildren(...PAGES.filter(p => p.prete).map(p =>
   h("a", {href: p.href, "aria-current": p.code === code ? "page" : null}, p.nom)));
@@ -61,4 +66,15 @@ export async function charger(url, schema, valide, afficher) {
   if (refus) return erreur(refus);
   $("message").hidden = true;
   afficher(d);
+}
+
+/* Boutons d'un choix unique, conservés d'un choix à l'autre : le focus du clavier ne se perd pas. */
+export function boutons(id, options, courant, choisir) {
+  const boite = $(id);
+  if (boite.childElementCount !== options.length) boite.replaceChildren(...options.map(([code, nom]) => {
+    const b = h("button", {type: "button", "data-code": code}, nom);
+    b.addEventListener("click", () => choisir(code));
+    return b;
+  }));
+  for (const b of boite.children) b.setAttribute("aria-pressed", b.dataset.code === courant);
 }

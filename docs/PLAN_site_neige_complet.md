@@ -110,16 +110,41 @@ PE-AROME, mais n'a pas pu être comparé sur données réelles.
 
 ### Fiabilité
 Convergence des runs :
-- [ ] Choix de la variable, du modèle ou « Tous modèles », et du nombre de runs (2 à 16)
-- [ ] Superposition des runs, bande d'écart-type ou d'amplitude entre modèles
-- [ ] Révisions d'un run à l'autre : écart absolu, biais, échéances comparées
-- [ ] Heatmap des révisions
+- [x] Choix de la variable, du modèle ou « Tous modèles », et du nombre de runs (2 à 16)
+- [x] Superposition des runs, bande d'écart-type ou d'amplitude entre modèles
+- [x] Révisions d'un run à l'autre : écart absolu, biais, échéances comparées
+- [x] Heatmap des révisions
 
 Contrôle des runs :
-- [ ] Flux à jour, derniers runs partiels, cycles manquants
-- [ ] Synthèse par modèle et par flux
-- [ ] Complétude des runs récents
-- [ ] Anomalies de publication
+- [x] Flux à jour, derniers runs partiels, cycles manquants
+- [x] Synthèse par modèle et par flux
+- [x] Complétude des runs récents
+- [x] Anomalies de publication
+
+Comparé le 2026-12-31 aux pages Streamlit rendues sur les mêmes données : 4 variables, 4 choix de
+modèle, 2, 7 et 16 runs. Les 98 717 points de courbe, 19 284 points de bande et 232 bilans de
+révision sont identiques, comme les 6 flux, les 226 cases de complétude et les 48 anomalies.
+Écarts voulus :
+- **Heures communes** : deux runs ne sont comparés que sur les heures fournies par les deux. Dans
+  Streamlit, une case de 6 h couverte en partie compare des heures différentes (135 cases sur
+  11 897, jusqu'à 1,3 °C).
+- **« Tous modèles »** : seules restent les heures où tous les modèles communs sont présents (171
+  points écartés). Streamlit y garde la moyenne d'un modèle seul, d'où 9 bilans de révision différents.
+- **Runs incomparables** : au-delà de 7 runs, il ne restait ce jour-là qu'un modèle commun. Streamlit,
+  réglé sur 8 runs, n'affiche rien ; le site s'ouvre sur le plus grand nombre comparable et propose
+  d'y revenir.
+- **« En retard »** : Streamlit attend un cycle 4 h après son départ, ce qui mettait les 6 flux en retard.
+  Le site dit « attendu » tant que le dernier run a moins de 18 h (`PEREMPTION_ENS_H`).
+- **Cases vides** : manquant, pas encore reçu, non attendu ou hors contrôle ; Streamlit les laisse vides.
+- **Heatmap** : échéances en abscisse, teintes à paliers fixes, donc comparables d'un modèle à l'autre.
+
+Ajouts : dispersion, désaccord et révision du T850 par tranche d'échéance, car une moyenne d'ensemble
+bouge peu à longue échéance sans être plus sûre ; intervalle entre les runs comparés.
+
+À vérifier côté collecte : ECMWF 06Z et 18Z s'arrêtent normalement vers 6 jours, mais le magasin en
+contient des runs « complets ». Sur 97 cycles 0Z/12Z d'ECMWF_MEAN, 3 seulement sont suivis d'un
+06Z/18Z : ces runs ne semblent passer que si le cycle précédent manque, donc avec sa queue que rien ne
+permet alors de reconnaître. La page le signale ; le pipeline n'a pas été touché.
 
 ## Règles techniques
 - Mêmes principes que le pilote : Python calcule avec les fonctions existantes, aucune règle

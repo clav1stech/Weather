@@ -1,11 +1,9 @@
 // Page Modèles. Affichage seul : statistiques, arrondis, écarts et motifs viennent
 // des JSON (apps/snow/site/modeles.py). Seule l'horloge est évaluée ici.
-import {$, h, s, tableau, instant, depasse, age, naviguer, charger} from "./commun.js";
-import {axeDates, axeHeures, bande, cadre, colonne, courbes, echelle, poser, surRedimension} from "./graphes.js";
+import {$, h, s, nb, ecart, liste, boutons, tableau, instant, depasse, age, naviguer, charger} from "./commun.js";
+import {STYLE, axeDates, axeHeures, bande, cadre, cleTrait, colonne, courbes, echelle, poser, surRedimension} from "./graphes.js";
 
 const SCHEMA = 1;
-// Teinte et tirets par modèle : l'identité ne tient jamais à la couleur seule.
-const STYLE = {ECMWF: ["st1", null], AIFS: ["st3", "7 4"], GEFS: ["st2", "2 4"]};
 const ETATS = {neige: "neige", pluie: "pluie", mixte: "mixte", sec: "sec"};
 const AIDES = {
   frais: "Le dernier run reçu de chaque modèle, même s’il ne couvre pas encore les 15 jours. À choisir pour l’information la plus récente.",
@@ -15,29 +13,12 @@ const AIDES = {
 let d = null, run = null, demande = 0;
 const etat = {fichier: null, lieu: "village", variable: {village: "t850", sommet: "neige"}, modele: null};
 
-const nb = (v, dec) => v === null || v === undefined ? "—"
-  : v.toLocaleString("fr-FR", {minimumFractionDigits: dec, maximumFractionDigits: dec}).replace("-", "−");
-const signe = (v, dec) => v > 0 ? `+${nb(v, dec)}` : nb(v, dec);
 const site = () => d.sites.find(x => x.code === etat.lieu);
 const variable = () => site().variables.find(v => v.code === etat.variable[etat.lieu]);
 const donnees = () => run.sites[etat.lieu][variable().code];
 const avecUnite = (v, x) => x === null || x === undefined ? "—" : `${nb(x, v.decimales)}\u00a0${v.unite}`;
-const liste = noms => noms.length < 2 ? noms.join("") : `${noms.slice(0, -1).join(", ")} et ${noms.at(-1)}`;
-const cleTrait = (classe, tirets, nom, suite) => h("span", {class: `trait ${classe}`},
-  s("svg", {viewBox: "0 0 26 8", "aria-hidden": "true"}, s("path", {class: "courbe", d: "M0 4H26", "stroke-dasharray": tirets})), h("b", {}, nom), suite);
 
 /* ---------- Réglages ---------- */
-function boutons(id, options, courant, choisir) {
-  const boite = $(id);
-  // Boutons conservés d'un choix à l'autre : le focus du clavier ne se perd pas.
-  if (boite.childElementCount !== options.length) boite.replaceChildren(...options.map(([code, nom]) => {
-    const b = h("button", {type: "button", "data-code": code}, nom);
-    b.addEventListener("click", () => choisir(code));
-    return b;
-  }));
-  for (const b of boite.children) b.setAttribute("aria-pressed", b.dataset.code === courant);
-}
-
 function reglages() {
   const lieux = d.sites.map(x => [x.code, x.nom]);
   const choisir = code => { etat.lieu = code; reglages(); rendreRun(); rendreFine(); };
@@ -170,7 +151,7 @@ function rendreTable() {
   if (!$("table-bloc").open || !run || !donnees()) return $("table").replaceChildren();
   const c = colonnes(variable(), donnees());
   $("table").replaceChildren(tableau(["Échéance", ...c.map(x => x[0])],
-    run.heures.map((t, i) => [instant(t), ...c.map(([, v, dec, ecart]) => (ecart ? signe : nb)(v?.[i] ?? null, dec))])));
+    run.heures.map((t, i) => [instant(t), ...c.map(([, v, dec, signe]) => (signe ? ecart : nb)(v?.[i] ?? null, dec))])));
 }
 
 function exporter() {
@@ -222,7 +203,7 @@ function dessinerMeteo() {
   const lire = i => ({titre: instant(p.heures[i]), lignes: [
     {classe: "neige", valeur: p.neige[i] === null ? "—" : `${nb(p.neige[i], 1)}\u00a0mm`, nom: "de neige (équivalent en eau)"},
     {classe: "pluie", valeur: p.pluie[i] === null ? "—" : `${nb(p.pluie[i], 1)}\u00a0mm`, nom: "de pluie ou autre"},
-    {classe: "haut", valeur: p.t2m[i] === null ? "—" : `${signe(p.t2m[i], 1)}\u00a0°C`, nom: "à 2 m"}]});
+    {classe: "haut", valeur: p.t2m[i] === null ? "—" : `${ecart(p.t2m[i], 1)}\u00a0°C`, nom: "à 2 m"}]});
   // Plancher d'échelle : une trace de pluie ne doit pas remplir le graphique.
   const e = echelle(Math.max(1, ...eau), 4), g = cadre($("meteo-eau"), {...cote, ...e, texte: v => nb(v, Number.isInteger(e.pas) ? 0 : 1)});
   if (g) {

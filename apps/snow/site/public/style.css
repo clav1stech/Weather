@@ -113,6 +113,21 @@ svg .eventail{fill:var(--c,var(--f-neige));opacity:.13}svg .eventail.b2{opacity:
 svg .passe{fill:var(--discret);opacity:.14}svg .rupture{stroke:var(--discret);stroke-width:1}
 svg .boite{fill:var(--f-neige);opacity:.35}svg .membre{fill:var(--neige);opacity:.75}svg .mediane{stroke:var(--texte);stroke-width:2.5}
 .trace.basse{height:140px}.frise{min-width:480px}.frise small{display:block;font-weight:400}.frise td,.frise tbody th{white-space:normal}#table tbody th{position:sticky;left:0;background:var(--panneau)}#table thead th{z-index:1}
+/* Fiabilité : carte des révisions (bleu = baisse, rouge = hausse, gris = stable) et états des runs. */
+.gros-texte{font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.35;max-width:62ch;margin-bottom:10px;text-wrap:pretty}
+th small{display:block;font-weight:400;color:var(--discret)}.tuiles .discret{max-width:60ch}#tuiles{margin-top:14px}
+.rp0,.rm0{--r:light-dark(#e6ebf0,#26384a)}.rm1{--r:light-dark(#bcdcf5,#24496b)}.rm2{--r:light-dark(#85bcec,#2b679c)}.rm3{--r:light-dark(#3d8ad3,#4c97da)}.rm4{--r:light-dark(#1a558f,#7cc0ff)}
+.rp1{--r:light-dark(#f8d3cb,#5b3335)}.rp2{--r:light-dark(#efa090,#8f443f)}.rp3{--r:light-dark(#d75f4c,#dd7160)}.rp4{--r:light-dark(#9c2a1d,#ff9a86)}
+svg [class^=rp],svg [class^=rm],svg[class^=rp],svg[class^=rm]{fill:var(--r)}
+svg .marque{font-size:12px;font-weight:700}svg .n2{fill:light-dark(#10202f,#fff)}svg .n3{fill:#10202f}svg .n4{fill:light-dark(#fff,#10202f)}
+svg .visee{fill:none;stroke:var(--texte);stroke-width:2}.trace.carte{height:auto}
+.echelle{display:inline-flex;align-items:center;gap:2px;white-space:pre}#synthese table{white-space:normal}.echelle svg{width:14px;height:14px}
+svg .courbe.ancien{stroke-width:1.3}.pale .courbe{opacity:.45;stroke-width:1.3}.cle.bande-run::before{background:var(--c);opacity:.3}.cle.present::before{width:2px;border-radius:0;background:var(--alerte-trait)}
+.bulle ul:has(li:nth-child(9)){columns:2;column-gap:14px}.bulle li{break-inside:avoid}
+.reglages input[type=range]{width:150px}.reglages output{min-width:1.6em;font-weight:650;font-variant-numeric:tabular-nums}
+.etats td{position:relative;color:var(--discret)}.etats .ok{color:var(--texte)}.etats .ko{background:var(--alerte);color:var(--texte);font-weight:600}.etats .attente{color:var(--texte)}
+.lu{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#completude tbody th,#carte-table tbody th{position:sticky;left:0;background:var(--panneau)}#completude thead th,#carte-table thead th{z-index:1}
 footer{margin-top:14px;align-items:flex-start}footer details{flex:1 1 300px;min-width:0}
 @media(max-width:900px){.une-tete,.duo{grid-template-columns:minmax(0,1fr)}.duo{gap:0}
 .jours{grid-template-columns:repeat(var(--n),minmax(76px,1fr));overflow-x:auto;padding:4px;margin-inline:-4px}}

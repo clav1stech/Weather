@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Fiabilité – Megève</title>
+<meta name="description" content="Peut-on se fier à la prévision pour Megève ? Stabilité d’un run à l’autre, désaccord entre modèles et état des données reçues.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="donnees/fiabilite.json" as="fetch" crossorigin>
+<script src="fiabilite.js" type="module"></script>
+</head>
+<body>
+<main>
+<header>
+  <span class="wordmark">WEATHER</span>
+  <nav id="nav" aria-label="Pages"></nav>
+  <dl class="ages" id="ages" hidden>
+    <div><dt>Page générée</dt><dd id="age-export"></dd></div>
+  </dl>
+</header>
+<div class="lieu">
+  <div><p class="discret">Megève, solidité de la prévision et des données</p><h1>Fiabilité</h1></div>
+</div>
+<div id="alerte" class="alerte" role="alert" hidden></div>
+<div id="message" class="panneau message" role="status">Chargement des données…</div>
+<noscript><p class="panneau message">Cette page a besoin de JavaScript pour afficher les données.</p></noscript>
+
+<div id="contenu" hidden>
+  <section aria-labelledby="titre-synthese">
+    <h2 id="titre-synthese">Peut-on s’y fier ?</h2>
+    <div class="panneau">
+      <p class="gros-texte" id="verdict"></p>
+      <div class="defile" id="synthese" tabindex="0" role="region" aria-label="Incertitude par échéance"></div>
+      <p class="discret petit note" id="synthese-note"></p>
+      <p class="appui"><b>Une prévision stable n’est pas une prévision juste.</b> Des runs et des modèles d’accord entre eux peuvent se tromper ensemble. Cette page mesure leur accord ; elle ne compare rien à ce qui a été observé.</p>
+    </div>
+    <div class="tuiles" id="tuiles"></div>
+  </section>
+
+  <section class="suite" aria-labelledby="titre-convergence">
+    <h2 id="titre-convergence">La prévision change-t-elle d’un run à l’autre ?</h2>
+    <p class="discret note">Un run est un nouveau calcul du modèle. Chaque courbe est la moyenne de tous les scénarios d’un run. Plus les courbes récentes se superposent, moins la prévision change.</p>
+    <div class="reglages">
+      <label>Variable <select id="variable"></select></label>
+      <div class="choix" id="modeles" role="group" aria-label="Modèle"></div>
+      <label for="nombre">Runs comparés <input type="range" id="nombre" min="2" step="1"> <output id="nombre-lu" for="nombre"></output></label>
+    </div>
+    <p class="appui" id="selection" role="status"></p>
+
+    <div id="convergence-vide" class="panneau message" hidden></div>
+    <div id="convergence-corps">
+      <div class="panneau">
+        <h3 id="titre-runs"></h3>
+        <p class="discret" id="variable-note"></p>
+        <div class="trace haute" id="runs"></div>
+        <div class="cles" id="runs-cles"></div>
+        <ul class="appui" id="reserves"></ul>
+      </div>
+      <div class="panneau">
+        <h3>Ce que chaque run a changé, échéance par échéance</h3>
+        <p class="discret">Chaque case compare un run au précédent pour la même échéance, par pas de 6 h. Au clavier : ← → pour l’échéance, ↑ ↓ pour le run.</p>
+        <p class="vide" id="carte-vide" hidden>Pas assez d’échéances communes entre deux runs.</p>
+        <div id="carte-corps">
+          <div class="trace carte" id="carte"></div>
+          <div class="cles" id="carte-cles"></div>
+          <details id="carte-bloc"><summary>Tableau des révisions par échéance</summary></details>
+          <div class="defile long" id="carte-table" tabindex="0" role="region" aria-label="Révisions par échéance et par run" hidden></div>
+          <h3 class="espace">Bilan de chaque révision</h3>
+          <p class="discret">Sur les seules échéances à venir communes aux deux runs. Le biais dit dans quel sens le nouveau run a changé la prévision ; ce n’est pas une erreur par rapport à la réalité.</p>
+          <div class="defile" id="revisions" tabindex="0" role="region" aria-label="Bilan de chaque révision"></div>
+        </div>
+      </div>
+      <div class="panneau">
+        <h3>Révision habituelle, modèle par modèle</h3>
+        <p class="discret" id="stabilite-note"></p>
+        <div class="defile" id="stabilite" tabindex="0" role="region" aria-label="Révision habituelle par modèle"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="suite" aria-labelledby="titre-controle">
+    <h2 id="titre-controle">Les données arrivent-elles bien ?</h2>
+    <p class="discret note">Chaque modèle alimente deux flux : ses scénarios un par un, et leur moyenne avec sa dispersion.</p>
+    <div class="panneau">
+      <h3>État de chaque flux</h3>
+      <div class="defile" id="flux" tabindex="0" role="region" aria-label="État de chaque flux"></div>
+      <p class="discret petit note" id="flux-note"></p>
+    </div>
+    <div class="panneau">
+      <h3>Runs reçus et portée</h3>
+      <p class="discret" id="completude-note"></p>
+      <div class="defile long" id="completude" tabindex="0" role="region" aria-label="Runs reçus par modèle et par cycle"></div>
+      <div class="cles" id="completude-cles"></div>
+      <p class="discret petit note" id="completude-reserve"></p>
+    </div>
+    <div class="panneau">
+      <h3>Anomalies de publication</h3>
+      <p class="appui" id="anomalies-bilan"></p>
+      <details id="anomalies-bloc"><summary>Liste des anomalies</summary>
+        <div class="defile long" id="anomalies" tabindex="0" role="region" aria-label="Liste des anomalies"></div>
+      </details>
+    </div>
+  </section>
+
+  <footer>
+    <details><summary>Sources et méthode</summary>
+      <dl class="methode" id="methode"></dl>
+    </details>
+    <p class="discret">Heures de Paris. Cycles en heure UTC (Z).</p>
+  </footer>
+</div>
+</main>
+</body>
+</html>

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Export JSON du site statique neige (apps/snow/site/export_json.py) : mêmes
-valeurs que le contrat, le bulletin et les pages Observations et Modèles, None ≠ 0, états conservés, export valide
+valeurs que le contrat, le bulletin et les pages Observations, Modèles, Convergence
+et Contrôle des runs, None ≠ 0, états conservés, export valide
 jamais écrasé par un échec. Lit les parquets gelés du dépôt, à une heure figée.
 Exécutable sans pytest : `python tests/test_snow_site_statique.py`."""
 
@@ -29,9 +30,12 @@ from apps.snow.app.domains.observations import logic as OL  # noqa: E402
 from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
 from apps.snow.site import apercu as A  # noqa: E402
 from apps.snow.site import export_json as X  # noqa: E402
+from apps.snow.site import fiabilite as XF  # noqa: E402
 from apps.snow.site import modeles as XM  # noqa: E402
 from apps.snow.site import observations as XO  # noqa: E402
 from apps.snow.app.data import runsets as RS  # noqa: E402
+from apps.snow.app.data.quality import quality_report  # noqa: E402
+from apps.snow.app.pages import convergence as C  # noqa: E402
 from apps.snow.app.pages import explore as E  # noqa: E402
 from apps.snow.app.pages import meteofrance as MF  # noqa: E402
 
@@ -467,6 +471,109 @@ def test_observations_trou_et_changement_d_heure():
     assert "31 octobre 2027" in h["motif_neige"]
 
 
+def _fiabilite():
+    if "f" not in _CACHE:
+        # Moyennes d'ensemble plus anciennes que les membres gelés : leur propre instant.
+        dernier = db.mean_db(db.db_signature())["run_date"].max()
+        t = db.utc_cycle(dernier) + pd.Timedelta(hours=8)
+        _CACHE["f"] = json.loads(X.serialiser(XF.construire_fiabilite(t))), t
+    return _CACHE["f"]
+
+
+def _valeurs(x, s):
+    """Série exportée {debut, valeurs} → série pandas sur l'axe commun, sans les trous."""
+    heures = pd.to_datetime(x["convergence"]["heures"], utc=True)[s["debut"]:][:len(s["valeurs"])]
+    return pd.Series(s["valeurs"], index=heures, dtype=float).dropna()
+
+
+def _utc_index(piv):
+    return piv.set_axis(piv.index.tz_localize(LOCAL_TZ).tz_convert("UTC"))
+
+
+def test_fiabilite_convergence_egale_a_la_page():
+    """Chaque modèle et variable, pour 2 runs et pour le maximum."""
+    x, t = _fiabilite()
+    sig, vus = db.db_signature(), 0
+    for v, (col, site, *_) in zip(x["convergence"]["variables"], C._VARS):
+        for m in db.SC.ENS_LABELS:
+            runs = x["convergence"]["runs"].get(m, [])
+            for n in {min(2, len(runs)), len(runs)} - {0}:
+                sub = RS.mean_runs(sig, m, n)
+                piv = C._runs_pivot(sub, site, col)
+                assert (piv is None) == (m not in v["jeux"])
+                if piv is None:
+                    continue
+                j = v["jeux"][m]
+                series = [s for s in j["series"] if s["run"] >= len(runs) - n]
+                assert len(series) == len(piv.columns)
+                piv = _utc_index(piv)
+                for s, rd in zip(series, sorted(piv.columns)):
+                    lu, attendu = _valeurs(x, s), piv[rd].dropna()
+                    assert lu.index.equals(attendu.index.as_unit(lu.index.unit))
+                    assert (lu - attendu.to_numpy()).abs().max() <= 0.5 * 10 ** -v["decimales"] + 1e-6
+                    vus += len(lu)
+                revisions = [r for r in j["revisions"] if r["avant"] >= len(runs) - n]
+                avenir = piv[piv.index >= t]
+                for r in revisions:
+                    a, b = (pd.Timestamp(runs[r[k]]["date"]).tz_localize(None) for k in ("avant", "apres"))
+                    d = avenir[[a, b]].dropna()
+                    d = d[b] - d[a]
+                    assert (r["ecart"], r["biais"], r["echeances"]) == \
+                        (round(d.abs().mean(), 2), round(d.mean(), 2) + 0.0, len(d))
+    assert vus > 500
+
+
+def _moyennes(valeurs, col="t850"):
+    """{(run, famille): série horaire} → lignes du flux des moyennes, au village."""
+    return pd.DataFrame([{"run_date": pd.Timestamp(r), "model": f"{m}_MEAN", "site": "village",
+                          "valid_time": h, col: v}
+                         for (r, m), s in valeurs.items() for h, v in s.items()])
+
+
+def test_fiabilite_heures_communes_et_composition():
+    h = pd.date_range("2027-01-10 00:00", periods=12, freq="h")
+    r = ["2027-01-09 01:00", "2027-01-09 07:00"]
+    plein = pd.Series(range(12), index=h, dtype=float)
+    # Consensus : AIFS s'arrête à 6 h, la moyenne ne doit pas glisser vers GEFS seul.
+    sub = _moyennes({(r[0], "GEFS"): plein, (r[0], "AIFS"): plein + 2,
+                     (r[1], "GEFS"): plein, (r[1], "AIFS"): plein[:6] + 2})
+    consensus, _, haut, communs = XF._consensus(sub, "village", "t850")
+    assert XF._familles(communs) == ["AIFS", "GEFS"]
+    assert consensus[pd.Timestamp(r[1])].dropna().tolist() == [1, 2, 3, 4, 5, 6]
+    assert haut[pd.Timestamp(r[1])].notna().sum() == 6
+    # Révision : deux runs identiques, l'un plus court de 3 h, n'ont rien changé.
+    piv = pd.DataFrame({pd.Timestamp(r[0]): plein[:9], pd.Timestamp(r[1]): plein})
+    piv = _utc_index(piv)
+    j = XF._jeu(piv, {c: i for i, c in enumerate(piv.columns)}, piv.index, 1, piv.index[0])
+    x, = j["revisions"]
+    assert (x["ecart"], x["biais"], x["echeances"], x["intervalle_h"]) == (0, 0, 9, 6)
+    assert x["carte"] == [0, 0] and [e[11:16] for e in j["echeances"]] == ["00:00", "06:00"]
+    assert (C._revision_pivot(piv.tz_localize(None), now=pd.Timestamp("2027-01-09")) != 0).any(axis=None), \
+        "le calcul sur heures dépareillées simule bien une révision"
+
+
+def test_fiabilite_controle_egal_a_la_page():
+    x, t = _fiabilite()
+    sig, k = db.db_signature(), x["controle"]
+    synthese, historique, anomalies = quality_report(
+        db.mean_spread_db(sig), now_utc=t, portees=RS.portees_membres(sig),
+        lire=lambda run_date, model: db.run_slice(sig, run_date, model))
+    assert [(f["completude"], f["fraicheur"], f["publication"]) for f in k["flux"]] == \
+        list(synthese[["Complétude", "Fraîcheur empirique", "Publication"]].itertuples(index=False, name=None))
+    assert len(k["anomalies"]) == len(anomalies)
+    assert k["manquants"] + k["en_attente"] == (anomalies["Type"] == "cycle manquant").sum() <= k["attendus"]
+    affiches = historique.head(6 * 4 * db.SC.RUN_QUALITY_LOOKBACK_DAYS)
+    cases = {(li["cycle"], i): c for li in k["lignes"] for i, c in enumerate(li["cases"])}
+    labels = db.SC.ENS_LABELS + db.SC.MEAN_LABELS
+    for r in affiches.itertuples():
+        etat, portee = cases[(f"{r.run_utc:%d/%m %HZ}", labels.index(r.model))]
+        assert (etat == "partiel") == (not r.complete) and portee == f"{r.reach_h / 24:.1f}".replace(".", ",")
+        assert (etat == "hors_cycle") == bool(r.complete and r.run_utc.hour
+                                              not in db.SC.EXPECTED_CYCLES_BY_LABEL[r.model])
+    for (_, i), (etat, _) in cases.items():
+        assert etat != "non_attendu" or labels[i].startswith("ECMWF"), "seul ECMWF a des cycles non attendus"
+
+
 def _refuse(t, construire=X.construire):
     try:
         construire(t)
@@ -486,6 +593,7 @@ def test_refus_sans_donnee_ou_magasin_illisible():
         assert "git gelée" in _refuse(_export()[1])
         assert "observations" in _refuse(_observations()[1], XO.construire_observations)
         assert "ensemble" in _refuse(_export()[1], XM.construire_modeles)
+        assert "moyennes" in _refuse(_fiabilite()[1], XF.construire_fiabilite)
     finally:
         store.store_active, store.get_store = actif, magasin
 
@@ -497,7 +605,7 @@ def _public(nom):
 
 def test_schema_identique_dans_les_pages():
     for script, schema in (("prevision.js", X.SCHEMA), ("observations.js", XO.SCHEMA),
-                           ("modeles.js", XM.SCHEMA)):
+                           ("modeles.js", XM.SCHEMA), ("fiabilite.js", XF.SCHEMA)):
         assert int(re.search(r"const SCHEMA = (\d+);", _public(script))[1]) == schema
 
 
@@ -505,12 +613,13 @@ def test_pages_et_scripts_coherents():
     """Tout identifiant visé par un script existe, et toute page annoncée aussi."""
     for page, scripts in (("index.html", ("apercu.js", "prevision.js")),
                           ("observations.html", ("observations.js",)),
-                          ("modeles.html", ("modeles.js",))):
+                          ("modeles.html", ("modeles.js",)),
+                          ("fiabilite.html", ("fiabilite.js",))):
         ids = set(re.findall(r'id="([\w-]+)"', _public(page)))
         vises = set(re.findall(r'\$\("([\w-]+)"\)', "".join(map(_public, (*scripts, "commun.js")))))
         assert vises and not vises - ids, (page, vises - ids)
     annoncees = re.findall(r'href: "([^"]+)", prete: true', _public("commun.js"))
-    assert {"observations.html", "modeles.html"} <= set(annoncees)
+    assert {"observations.html", "modeles.html", "fiabilite.html"} <= set(annoncees)
     for href in annoncees:
         assert _public("index.html" if href == "./" else href), href
 

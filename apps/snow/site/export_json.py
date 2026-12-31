@@ -1,0 +1,243 @@
+# -*- coding: utf-8 -*-
+"""Export JSON du « Bulletin neige » pour le site statique (pilote).
+
+Aucune règle métier ici : contrat, repondération, révisions, scénario et coupe
+par altitude viennent des fonctions de la page Streamlit. Le navigateur ne fait
+qu'afficher ce fichier et comparer l'horloge aux échéances `perime_le`.
+
+Lecture seule des données. Usage (racine du dépôt), magasin externe :
+    WEATHER_STORE=1 python apps/snow/site/export_json.py
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+
+_ICI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(_ICI))))
+
+import pandas as pd  # noqa: E402
+
+from apps.snow import snow_config as SC  # noqa: E402
+from apps.snow.app.data import db, store  # noqa: E402
+from apps.snow.app.domains.neige import bulletin as B  # noqa: E402
+from apps.snow.app.domains.neige import logic  # noqa: E402
+from apps.snow.app.domains.neige.contrat import (_paris, contrat,  # noqa: E402
+                                                 jour_civil)
+from apps.snow.app.domains.neige.page import profil_maille_fine  # noqa: E402
+from apps.snow.app.domains.neige.revisions import (METHODE_REVISIONS,  # noqa: E402
+                                                   revisions)
+from apps.snow.app.runtime import LOCAL_TZ  # noqa: E402
+from core.ui.dates import date_fr  # noqa: E402
+
+# À incrémenter à tout changement incompatible, avec SCHEMA dans app.js.
+SCHEMA = 1
+N_JOURS = 15
+# Cible d'un export toutes les 2 h : deux passages manqués sont tolérés.
+ALERTE_EXPORT_H = 6
+SORTIE = os.path.join(_ICI, "public", "donnees", "bulletin.json")
+
+_BLOCS = (("ensemble", "Ensembles mondiaux", "run", SC.PEREMPTION_ENS_H),
+          ("maille_fine", "Maille fine", "collecte", SC.PEREMPTION_HD_H),
+          ("regional", "Ensembles Météo-France", "run", SC.PEREMPTION_ENS_H))
+
+
+class ExportRefuse(RuntimeError):
+    """Données insuffisantes : l'export en place est conservé."""
+
+
+def _nul(x):
+    """NaN/NaT/None → None ; le reste inchangé."""
+    return None if x is None or pd.isna(x) else x
+
+
+def _pct(p):
+    # Arrondi fait ici : celui de JavaScript diffère sur les demis (12,5).
+    return None if _nul(p) is None else int(f"{p * 100:.0f}")
+
+
+def _iso(ts):
+    return None if _nul(ts) is None else _paris(ts).isoformat()
+
+
+def _ligne(r, proba):
+    """Une ligne du contrat avec sa proba affichée et ses états en clair."""
+    return {
+        "evenement": r["evenement"], "court": B._COURT[r["evenement"]],
+        "seuil": None if _nul(r["seuil"]) is None else B._seuil(r),
+        "proba": _nul(proba), "pct": _pct(proba),
+        "disponibilite": r["disponibilite"], "motif": _nul(r["motif"]),
+        "fraicheur": _nul(r["fraicheur"]), "origine": _nul(r["origine"]),
+        "support": r["support"], "debut": _iso(r["debut"]), "fin": _iso(r["fin"]),
+        "fenetre": B._fenetre(r), "heures_attendues": int(r["heures_attendues"]),
+        "heures_couvertes": int(r["heures_couvertes"]),
+        "membres_oui": int(r["membres_oui"]),
+        "membres_classables": int(r["membres_classables"]),
+        "detail": B._detail_modeles(r["par_modele"])}
+
+
+def _revisions(series):
+    """Séries d'un jour → {motif, delta, series} ; `e` = date de l'édition."""
+    n_max = max((int(s["proba"].notna().sum()) for s in series.values()), default=0)
+    if n_max < 2:
+        cause = ("une seule édition reconstructible" if n_max
+                 else "aucune édition n'atteint encore ce jour")
+        return {"motif": f"Historique insuffisant : {cause} dans la fenêtre "
+                         "des membres conservés.", "delta": None, "series": {}}
+    ref = next(iter(series.values()))
+    delta = _nul(ref["delta_pp"].iloc[-1]) if len(ref) else None
+    return {"motif": None, "delta": None if delta is None else round(delta),
+            "series": {e: [
+                {"e": _iso(p.edition), "proba": _nul(p.proba), "pct": _pct(p.proba),
+                 "delta": None if _nul(p.delta_pp) is None else round(p.delta_pp),
+                 "disponibilite": p.disponibilite, "motif": _nul(p.motif),
+                 "modeles_changes": p.composition_changee is True,
+                 "detail": p.detail or None}
+                for p in s.itertuples(index=False)] for e, s in series.items()}}
+
+
+def _site(site, c, sig, j0):
+    """Bulletin d'un site, même assemblage que `bulletin.page_bulletin`."""
+    evenements = B._EVENEMENTS[site]
+    ens = c[(c["bloc"] == "ensemble") & (c["site"] == site)].copy()
+    ens["jour"] = ens["debut"].map(lambda d: d.tz_localize(None))
+    ens["proba_aff"] = [logic.proba_ponderee(pm, B._avance(j, j0))
+                        for pm, j in zip(ens["par_modele"], ens["jour"])]
+    par = {(r.evenement, r.jour): r for r in ens.itertuples(index=False)}
+    jours_ens = sorted(pd.Timestamp(j) for j in ens["jour"].unique())[:N_JOURS]
+
+    autres = c[(c["site"] == site) & c["fin"].notna()].copy()
+    autres["jour"] = [r.debut.tz_localize(None) if r.bloc == "maille_fine"
+                      else jour_civil(pd.Series([r.fin.tz_localize(None)])).iloc[0]
+                      for r in autres.itertuples()]
+    editions, jours = {}, []
+    for jour in jours_ens:
+        series = revisions(sig, site, tuple(e for e, *_ in evenements), jour)
+        for s in series.values():
+            editions.update({_iso(t): x for t, x in zip(s["edition"], s["sources"])})
+        valeurs = {}
+        for e, *_ in evenements:
+            r = par[(e, jour)]._asdict()
+            valeurs[e] = {**_ligne(r, r["proba_aff"]),
+                          "niveau": logic.niveau_proba(r["proba_aff"])}
+        du_jour = autres[autres["jour"] == jour]
+        jours.append({
+            "date": f"{jour:%Y-%m-%d}", "abrege": date_fr(jour, "%a"),
+            "quantieme": f"{jour:%d}", "long": date_fr(jour, "%A %d %B"),
+            "scenario": B._scenario(site, par, jour, evenements),
+            "valeurs": valeurs,
+            "maille_fine": [_ligne(r, r["proba"]) for r in
+                            du_jour[du_jour["bloc"] == "maille_fine"].to_dict("records")],
+            "regional": [_ligne(r, logic.proba_ponderee(r["par_modele"],
+                                                        B._avance(jour, j0)))
+                         for r in du_jour[du_jour["bloc"] == "regional"].to_dict("records")],
+            "revisions": _revisions(series)})
+    return {
+        "code": site, "nom": SC.SITE_BY_CODE[site]["nom"],
+        "libelle": B._libelle_site(site), "principal": evenements[0][0],
+        "evenements": [
+            {"code": e, "libelle": lib, "court": B._COURT[e],
+             "definition": d or B._seuil(par[(e, jours_ens[0])]._asdict()),
+             # Proche du complément de « sec » : repliée, comme dans Streamlit.
+             "trace": e != "precip"} for e, lib, d in evenements],
+        "editions": editions, "jours": jours}
+
+
+def _coupe(heure):
+    """Coupe par altitude, commune aux deux sites → (coupe, sources)."""
+    profil, (pi, _), (ifs, _) = profil_maille_fine(
+        db.load_hd(db.hd_signature()), db.mf_local_signature(), heure.tz_localize(None))
+    jours = {}
+    if profil.available:
+        d = profil.daily
+        for jour, g in d.groupby(pd.to_datetime(d["date"])):
+            colonnes, lignes = B.creneaux_phase(g)
+            jours[f"{jour:%Y-%m-%d}"] = {"colonnes": colonnes, "lignes": [
+                {"altitude": alt, "cellules": [
+                    {"phase": None if x.get("vide") else x["texte"], "aide": x["aide"]}
+                    for x in cellules]} for alt, cellules in lignes]}
+    sources = [{"modele": m, "date": _iso(df["run_date"].max())}
+               for m, df in ((SC.AROME_PI_MODEL, pi), (SC.AROME_IFS_MODEL, ifs))
+               if df is not None and not df.empty]
+    return {"motif": (profil.reason or "Maille fine indisponible.") if not jours
+            else "Maille fine hors couverture pour cette date (fenêtre glissante de 48 h).",
+            "sources": sources, "jours": jours}
+
+
+def _blocs(c):
+    """Sources effectivement lues par bloc, et instant où la plus ancienne
+    franchit le seuil de péremption du contrat."""
+    out = []
+    for code, nom, nature, seuil_h in _BLOCS:
+        lignes = c[(c["bloc"] == code) & (c["sources"].map(len) > 0)]
+        src = lignes["sources"].iloc[0] if len(lignes) else []
+        dates = [_paris(t) for _, t, _ in src]
+        out.append({
+            "code": code, "nom": nom, "nature": nature, "seuil_h": seuil_h,
+            "origine": _nul(lignes["origine"].iloc[0]) if len(lignes) else None,
+            "plus_ancienne": min(dates).isoformat() if dates else None,
+            "perime_le": (min(dates) + pd.Timedelta(hours=seuil_h)).isoformat()
+            if dates else None,
+            "sources": [{"modele": m, "date": _iso(t), "origine": o} for m, t, o in src]})
+    return out
+
+
+def construire(maintenant=None):
+    """Bulletin complet (dict sérialisable). `maintenant` = instant avec fuseau,
+    None = horloge. Lève ExportRefuse si aucun jour n'est classable, ou si le
+    magasin demandé a cédé la place à la copie git gelée."""
+    maintenant = (pd.Timestamp.now(tz="UTC") if maintenant is None
+                  else pd.Timestamp(maintenant).tz_convert("UTC"))
+    heure = maintenant.floor("h").tz_convert(LOCAL_TZ)
+    sig = db.db_signature()
+    c = contrat(sig, db.hd_signature(), db.mf_local_signature(),
+                db.mf_regional_signature(), heure)
+    ens = c[c["bloc"] == "ensemble"]
+    if not ens["membres_classables"].sum():
+        raise ExportRefuse("aucun jour classable dans les ensembles")
+    if store.store_active() and (ens["origine"] == store.ORIGINE_GIT).any():
+        raise ExportRefuse("magasin illisible, seule la copie git gelée répond")
+    j0 = heure.tz_localize(None).normalize()
+    return {
+        "schema": SCHEMA, "methode_revisions": METHODE_REVISIONS,
+        "genere_le": maintenant.tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
+        "perime_le": (maintenant + pd.Timedelta(hours=ALERTE_EXPORT_H))
+        .tz_convert(LOCAL_TZ).isoformat(timespec="seconds"),
+        "alerte_h": ALERTE_EXPORT_H, "fuseau": "Europe/Paris",
+        "blocs": _blocs(c), "coupe": _coupe(heure),
+        "sites": [_site(s, c, sig, j0) for s in SC.SITE_CODES]}
+
+
+def ecrire(bulletin, chemin=SORTIE):
+    """Écriture atomique : sérialisé en entier (NaN interdit) avant de toucher au
+    disque, puis substitué d'un seul coup. Renvoie la taille en octets."""
+    octets = json.dumps(bulletin, ensure_ascii=False, allow_nan=False,
+                        separators=(",", ":")).encode("utf-8")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    tmp = f"{chemin}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(octets)
+        os.replace(tmp, chemin)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return len(octets)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--sortie", default=SORTIE)
+    chemin = p.parse_args().sortie
+    debut = time.monotonic()
+    try:
+        taille = ecrire(construire(), chemin)
+    except ExportRefuse as e:
+        sys.exit(f"Export refusé : {e}. Le fichier en place est conservé.")
+    print(f"{chemin} : {taille / 1024:.0f} Kio en {time.monotonic() - debut:.1f} s")
+
+
+if __name__ == "__main__":
+    main()

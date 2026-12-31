@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Megève – Bulletin neige</title>
+<meta name="description" content="Probabilités de neige et de pluie à Megève, jour par jour.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="donnees/bulletin.json" as="fetch" crossorigin>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+  <span class="wordmark">WEATHER</span>
+  <dl class="ages" id="ages" hidden>
+    <div><dt>Page générée</dt><dd id="age-export"></dd></div>
+    <div><dt>Prévisions sources</dt><dd id="age-sources"></dd></div>
+  </dl>
+</header>
+<div class="lieu">
+  <div><p class="discret">Haute-Savoie, bulletin neige</p><h1>Megève</h1></div>
+  <div class="choix" id="sites" role="group" aria-label="Lieu" hidden></div>
+</div>
+<div id="alerte" class="alerte" role="alert" hidden></div>
+<div id="message" class="panneau message" role="status">Chargement du bulletin…</div>
+<noscript><p class="panneau message">Cette page a besoin de JavaScript pour afficher le bulletin.</p></noscript>
+
+<div id="contenu" hidden>
+  <section class="panneau une" aria-labelledby="une-titre">
+    <div class="une-tete">
+      <div aria-live="polite">
+        <p class="discret" id="une-date"></p>
+        <h2 id="une-titre"></h2>
+        <p class="discret" id="une-etat"></p>
+      </div>
+      <dl class="chiffres" id="chiffres"></dl>
+    </div>
+    <div class="une-pied">
+      <div id="autres"></div>
+      <details><summary>Lire les indicateurs</summary>
+        <p>Les indicateurs sont des événements distincts qui peuvent survenir le même jour : leur total peut dépasser 100&nbsp;%. Un tiret signale une absence de donnée, à ne pas confondre avec 0&nbsp;%.</p>
+        <ul id="lecture"></ul>
+      </details>
+    </div>
+  </section>
+
+  <section class="panneau">
+    <div class="tete">
+      <div><h2>Comparer les prochains jours</h2><p class="discret" id="jours-legende"></p></div>
+      <div class="choix" id="horizons" role="group" aria-label="Horizon">
+        <button type="button" data-horizon="7">7 jours</button><button type="button" data-horizon="15">15 jours</button>
+      </div>
+    </div>
+    <div class="jours" id="jours" role="group" aria-label="Choisir un jour"></div>
+    <p class="discret petit">◐ couverture partielle, ⌛ données périmées, ⎇ copie git gelée, — aucune donnée.</p>
+    <details><summary>Tableau des probabilités par jour</summary>
+      <div class="defile" id="tableau" tabindex="0" role="region" aria-label="Tableau des probabilités par jour"></div>
+    </details>
+  </section>
+
+  <div class="duo">
+    <section class="panneau">
+      <div class="tete"><div><h2>Évolution de la prévision</h2><p class="discret" id="rev-legende"></p></div><span class="ecart" id="ecart"></span></div>
+      <div id="rev">
+        <div class="legende" id="legende" role="group" aria-label="Courbes affichées"></div>
+        <div class="graphe" id="graphe"></div>
+        <input type="range" id="edition" min="0" step="1" aria-label="Édition du bulletin">
+        <div id="edition-detail" class="edition"></div>
+        <p class="discret petit">Chaque point est le bulletin tel qu’à l’arrivée d’un run, pondéré selon l’échéance vue ce jour-là : le dernier peut différer un peu de la case du jour. Rond creux : couverture partielle. Losange : modèles changés. Courbe interrompue : aucune donnée.</p>
+      </div>
+      <p id="rev-vide" class="vide"></p>
+    </section>
+    <section class="panneau">
+      <h2>Pluie et neige par altitude</h2><p class="discret" id="coupe-legende"></p>
+      <div id="coupe"></div>
+    </section>
+  </div>
+
+  <footer>
+    <details id="sources"><summary>Sources et couverture</summary>
+      <div class="defile" id="sources-table" tabindex="0" role="region" aria-label="Sources utilisées"></div>
+      <p>Ensembles mondiaux : probabilité repondérée par modèle (GEFS minoré à courte échéance), un jour civil par case. Maille fine : modèles déterministes, lus en nombre de modèles. Ensembles Météo-France : cumuls sur 24 heures glissantes, jamais rangés dans un jour civil.</p>
+    </details>
+    <p class="discret">Heures de Paris</p>
+  </footer>
+</div>
+</main>
+</body>
+</html>

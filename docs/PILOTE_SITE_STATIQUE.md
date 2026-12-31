@@ -1,0 +1,72 @@
+# Pilote : bulletin neige en site statique
+
+La page « Bulletin neige » existe aussi en version web statique, à côté du dashboard
+Streamlit, qui reste la référence. Python calcule et exporte un JSON, le navigateur
+l'affiche. Il n'y a ni serveur ni base de données.
+
+| Fichier | Rôle |
+|---|---|
+| `apps/snow/site/export_json.py` | Calcule le bulletin avec les fonctions du dashboard et écrit `public/donnees/bulletin.json` (non versionné) |
+| `apps/snow/site/public/` | La page : HTML, CSS et JavaScript natifs, sans étape de build |
+| `apps/snow/site/public/_headers` | En-têtes Cloudflare : `noindex`, politique de sécurité, cache |
+| `apps/snow/site/wrangler.toml` | Configuration Cloudflare, fichiers statiques seulement |
+| `.github/workflows/site_neige.yml` | Export et publication, en déclenchement manuel seul |
+| `tests/test_snow_site_statique.py` | Export identique au contrat et au bulletin, cas limites |
+
+## Lancer en local
+
+À la racine du dépôt, dans PowerShell :
+
+```powershell
+$env:WEATHER_STORE = "1"
+.venv\Scripts\python.exe apps\snow\site\export_json.py
+.venv\Scripts\python.exe -m http.server 8000 -d apps\snow\site\public
+```
+
+Ouvrir ensuite <http://localhost:8000>. Sous Bash, la première ligne devient
+`export WEATHER_STORE=1`. Sans ce réglage, l'export lit les copies gelées du dépôt, trop
+anciennes pour couvrir les jours à venir, et refuse d'écrire.
+
+Tests : `.venv\Scripts\python.exe tests\test_snow_site_statique.py`
+
+## Quand l'export refuse d'écrire
+
+Le fichier en place est conservé si aucun jour n'est classable, ou si le magasin est
+illisible et que seule la copie gelée répond. L'écriture est atomique.
+
+## Fraîcheur
+
+La page affiche deux âges, calculés par le navigateur :
+
+- **Page générée** : date de l'export, avec une alerte au-delà de 6 h (`ALERTE_EXPORT_H`) ;
+- **Prévisions sources** : run le plus ancien des ensembles, avec une alerte au-delà du
+  seuil du contrat (`PEREMPTION_ENS_H`, 18 h).
+
+L'âge de chaque modèle se lit dans « Sources et couverture ».
+
+## Publier (rien n'est déployé à ce jour)
+
+1. Créer un compte Cloudflare et un jeton d'API limité à la modification des Workers.
+2. Ajouter les secrets GitHub Actions `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID`.
+3. Fusionner le workflow sur `main` : GitHub ne propose le déclenchement manuel que
+   pour un workflow présent sur la branche par défaut.
+4. Actions → « Site statique neige (pilote) » → Run workflow. Sans cocher « Publier »,
+   le site est seulement exporté et conservé en artefact pendant 7 jours.
+
+Le site est public, à une adresse `*.workers.dev`. Tant que le déclenchement reste manuel,
+l'alerte de 6 h apparaît normalement après chaque export. La cible est un export toutes
+les 2 h, après la collecte neige (minute 35 des heures paires, UTC).
+
+## Revenir en arrière
+
+- **Version précédente du site** : `npx wrangler rollback` dans `apps/snow/site`, ou
+  Cloudflare → Workers → `weather-bulletin-neige` → Deployments. Les données reviennent
+  aussi à leur ancienne version : relancer un export ensuite.
+- **Retirer le site** : `npx wrangler delete` dans `apps/snow/site`.
+- **Abandonner le pilote** : supprimer les fichiers du tableau. Rien d'autre n'en dépend.
+
+## Modifier le format du JSON
+
+Tout changement incompatible incrémente `SCHEMA` dans `export_json.py` **et** dans `app.js`
+(un test vérifie l'égalité). Une page ouverte avec un autre schéma affiche un message au
+lieu de valeurs fausses.

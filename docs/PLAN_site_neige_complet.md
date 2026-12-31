@@ -1,0 +1,102 @@
+# Site statique neige : toutes les pages de données
+
+Objectif : retrouver sur le site **toutes** les informations affichées par le dashboard
+neige Streamlit, en 4 pages au lieu de 8, avec une présentation plus claire. Streamlit reste en
+place et inchangé tant que la parité n'est pas validée. Le pilote existant est décrit dans
+`docs/PILOTE_SITE_STATIQUE.md`.
+
+## Pages cibles
+
+| Page du site | Reprend | Question à laquelle elle répond |
+|---|---|---|
+| **Prévision** (accueil) | Bulletin neige + Vue d'ensemble | Quand neige-t-il, combien, jusqu'où ? |
+| **Observations** | Observations | Que mesure-t-on maintenant ? |
+| **Modèles** | Explorer un run + Maille fine Météo-France | Que dit chaque modèle ? |
+| **Fiabilité** | Convergence des runs + Contrôle des runs | Peut-on s'y fier ? |
+
+« Lancer le pipeline » reste dans Streamlit : c'est une page d'action protégée par mot de
+passe, sans donnée météo. Le seul tableau de données qu'elle touche, l'état des flux, est
+couvert par Fiabilité.
+
+## Liste de contrôle
+
+Regrouper ou replier est permis, supprimer non. Une ligne se coche quand la valeur a été
+comparée à celle de Streamlit sur les mêmes données.
+
+### Prévision
+Déjà faits dans le pilote :
+- [x] Scénario du jour, probabilités par événement, maille fine, cumuls Météo-France
+- [x] Calendrier 7/15 jours, tableau des probabilités
+- [x] Évolution par édition, coupe par altitude en créneaux de 6 h
+- [x] Sources, états et âges
+
+Depuis la Vue d'ensemble (`domains/neige/page.py`) :
+- [ ] Prochaine neige au sommet : date, palier, cm attendus, part des scénarios
+- [ ] Limite pluie-neige sur 48 h, avec la conséquence village/sommet
+- [ ] Changement de temps : régime et date de bascule de pression
+- [ ] Dernier run à horizon plein par modèle, et modèles à horizon réduit
+- [ ] 48 h heure par heure aux quatre altitudes (pluie et neige)
+- [ ] Cumul au sommet et iso 0° minimale sur 48 h, avec leur source
+- [ ] Bilan quotidien par altitude (cm et mm)
+- [ ] Provenance de la coupe : AROME-PI, puis AROME-IFS, puis AROME HD/ICON-D2, et replis
+- [ ] Frise du type de temps à 15 jours
+- [ ] Répartition des membres par jour, repère HD, membres non classés
+- [ ] Explications : seuils, pondérations, couverture PE-AROME et PE-ARPEGE
+- [ ] Cumuls de neige par jour au Mont d'Arbois, et liste des jours à neige
+- [ ] Messages « aucun signal » (température médiane, sorties isolées)
+- [ ] Limite pluie-neige à 15 jours
+- [ ] Contexte synoptique et masse d'air
+
+### Observations
+- [ ] Carte par station (3 de référence, 2 d'appoint) : température, neige au sol, vent ou
+      rafales, humidité, heure, mention « ancienne »
+- [ ] Iso 0 °C observée, gradient thermique, inversion probable
+- [ ] Température comparée des stations
+- [ ] Hauteur de neige au sol
+- [ ] Tx/Tn des jours révolus complets
+
+### Modèles
+Explorer un run :
+- [ ] Choix du run : le plus frais, horizon plein, ou un cycle précis
+- [ ] Choix du lieu et de la variable. Village : T2m, T850, pression, épaisseur, iso 0°, Z500,
+      T500. Sommet : T2m, neige horaire, neige au sol, rafales
+- [ ] Super-ensemble (éventail) et médianes par modèle, avec les seuils repères
+- [ ] Table large par échéance : médiane, P10, P90, dispersion, membres, modèles, puis par
+      modèle médiane, contrôle, nombre de membres et écart au run précédent. Export CSV
+
+Maille fine Météo-France :
+- [ ] Météogramme AROME-PI et AROME-IFS : pluie, neige, T2m, aux deux lieux
+- [ ] Dispersion des membres PE-AROME et PE-ARPEGE par fenêtre de cumul
+- [ ] Probabilité de dépasser 1, 5 et 20 cm par fenêtre
+- [ ] Frise du type de précipitation AROME-PI, avec son caractère provisoire
+
+### Fiabilité
+Convergence des runs :
+- [ ] Choix de la variable, du modèle ou « Tous modèles », et du nombre de runs (2 à 16)
+- [ ] Superposition des runs, bande d'écart-type ou d'amplitude entre modèles
+- [ ] Révisions d'un run à l'autre : écart absolu, biais, échéances comparées
+- [ ] Heatmap des révisions
+
+Contrôle des runs :
+- [ ] Flux à jour, derniers runs partiels, cycles manquants
+- [ ] Synthèse par modèle et par flux
+- [ ] Complétude des runs récents
+- [ ] Anomalies de publication
+
+## Règles techniques
+- Mêmes principes que le pilote : Python calcule avec les fonctions existantes, aucune règle
+  métier en JavaScript, « — » pour une absence, export refusé plutôt que faux.
+- Un fichier JSON par page, chargé à l'ouverture de cette page seulement. Pour « Modèles »,
+  un fichier par run, chargé au choix du run.
+- L'export publie un ensemble cohérent : tous les fichiers valides, ou aucun remplacé.
+- Un module graphique partagé, dessiné en SVG comme dans le pilote. Une bibliothèque
+  seulement si la heatmap ou les séries horaires le justifient, mesure à l'appui.
+- À mesurer à chaque lot : durée de l'export, pic de RAM, poids des fichiers. Le point à
+  surveiller est « Modèles », qui expose tous les runs de la fenêtre de 10 jours.
+
+## Ordre
+1. **Prévision**, avec la navigation et le module graphique partagé
+2. **Observations**
+3. **Modèles**
+4. **Fiabilité**
+5. Contrôle de parité complet, puis décision sur la publication
